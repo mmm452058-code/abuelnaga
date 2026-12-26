@@ -66,6 +66,11 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
   <div id="cats" class="cats"></div>
   <div id="products"><p class="muted">جاري التحميل...</p></div>
 
+  <footer><a href="#owner">دخول صاحب المحل</a></footer>
+</main>
+
+<main id="checkout" hidden>
+  <p><a href="#">← كمّل تسوق</a></p>
   <h2 id="cartTitle">🧺 السلة</h2>
   <div class="card">
     <div id="cart"></div>
@@ -82,7 +87,6 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <button id="send">إرسال الطلب</button>
   </form>
   <div id="mine" hidden><h2>🚚 طلباتي</h2><div id="myOrders"></div></div>
-  <footer><a href="#owner">دخول صاحب المحل</a></footer>
 </main>
 
 <main id="owner" hidden>
@@ -118,6 +122,8 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <input id="photoPick" type="file" accept="image/*" hidden>
   </div>
 </main>
+
+<button id="goCart" hidden style="position:fixed;bottom:72px;left:12px;right:12px;max-width:576px;margin:auto;padding:14px;box-shadow:0 3px 10px #0003"></button>
 
 <nav id="nav">
   <button data-go="top">🏠<br>الرئيسية</button>
@@ -216,10 +222,10 @@ $("nav").onclick = e => {
   const go = e.target.closest("[data-go]")?.dataset.go;
   if (!go) return;
   if (go === "owner") { location.hash = "owner"; scrollTo(0, 0); return; }
+  if (go === "cart") { location.hash = "cart"; scrollTo(0, 0); return; }
   if (location.hash) location.hash = "";
   setTimeout(() => {
     if (go === "top") scrollTo({ top: 0, behavior: "smooth" });
-    if (go === "cart") $("cartTitle").scrollIntoView({ behavior: "smooth" });
     if (go === "search") { scrollTo(0, 0); $("search").focus(); }
   }, 50);
 };
@@ -240,6 +246,8 @@ function showTotals(items) {
   $("total").textContent = "الإجمالي: " + money(goods + fee);
   const short = $("orderForm").delivery.checked && items.length && goods < Number(settings.min_order);
   $("minLine").textContent = short ? "أقل طلب للتوصيل " + money(settings.min_order) : "";
+  $("goCart").textContent = "🧺 إتمام الطلب (" + items.length + ") - " + money(goods);
+  $("goCart").hidden = !items.length || !!location.hash;
 }
 async function loadSettings() {
   const { data } = await db.from("settings").select("*").eq("id", 1).maybeSingle();
@@ -479,7 +487,10 @@ $("productForm").onsubmit = async e => {
 
 async function route() {
   const owner = location.hash === "#owner";
-  $("shop").hidden = owner;
+  const checkout = location.hash === "#cart";
+  $("shop").hidden = owner || checkout;
+  $("checkout").hidden = !checkout;
+  showTotals(cartItems());
   $("owner").hidden = !owner;
   if (!owner) return;
   const { data } = await db.auth.getSession();
@@ -497,7 +508,8 @@ $("loginForm").onsubmit = async e => {
 };
 $("logout").onclick = async () => { await db.auth.signOut(); $("orders").innerHTML = ""; route(); };
 $("refresh").onclick = async () => { await loadProducts(); loadOrders(); };
-window.onhashchange = route;
+window.onhashchange = () => { scrollTo(0, 0); route(); };
+$("goCart").onclick = () => { location.hash = "cart"; };
 
 loadProducts().then(() => { route(); loadSettings(); loadMine(); });
 </script>
