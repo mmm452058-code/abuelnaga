@@ -99,15 +99,17 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
   <div id="panel" hidden>
     <button id="refresh" class="light">🔄 تحديث</button>
     <button id="logout" class="light">خروج</button>
+    <div id="tabs" style="display:flex;gap:6px;margin:12px 0">
+      <button data-tab="Orders" style="flex:1">📦 الطلبات</button>
+      <button data-tab="Items" class="light" style="flex:1">🏷️ الأصناف</button>
+      <button data-tab="Settings" class="light" style="flex:1">🚚 التوصيل</button>
+    </div>
+    <div id="tabOrders">
     <button id="sound" class="light">🔔 شغّل صوت الطلبات</button>
-    <h2>🚚 التوصيل</h2>
-    <form id="settingsForm" class="card">
-      <label class="muted">مصاريف التوصيل (ج.م)<input name="fee" inputmode="decimal" required></label>
-      <label class="muted">أقل طلب للتوصيل (ج.م)<input name="min" inputmode="decimal" required></label>
-      <button>حفظ</button>
-    </form>
     <h2>📦 الطلبات</h2>
     <div id="orders"></div>
+    </div>
+    <div id="tabItems" hidden>
     <h2>➕ إضافة صنف</h2>
     <form id="productForm" class="card">
       <input name="name" placeholder="اسم الصنف" required>
@@ -120,6 +122,15 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <h2>🏷️ الأصناف</h2>
     <div id="myProducts"></div>
     <input id="photoPick" type="file" accept="image/*" hidden>
+    </div>
+    <div id="tabSettings" hidden>
+    <h2>🚚 التوصيل</h2>
+    <form id="settingsForm" class="card">
+      <label class="muted">مصاريف التوصيل (ج.م)<input name="fee" inputmode="decimal" required></label>
+      <label class="muted">أقل طلب للتوصيل (ج.م)<input name="min" inputmode="decimal" required></label>
+      <button>حفظ</button>
+    </form>
+    </div>
   </div>
 </main>
 
@@ -508,6 +519,14 @@ $("loginForm").onsubmit = async e => {
 };
 $("logout").onclick = async () => { await db.auth.signOut(); $("orders").innerHTML = ""; route(); };
 $("refresh").onclick = async () => { await loadProducts(); loadOrders(); };
+$("tabs").onclick = e => {
+  const tab = e.target.dataset.tab;
+  if (!tab) return;
+  for (const b of $("tabs").children) {
+    b.classList.toggle("light", b.dataset.tab !== tab);
+    $("tab" + b.dataset.tab).hidden = b.dataset.tab !== tab;
+  }
+};
 window.onhashchange = () => { scrollTo(0, 0); route(); };
 $("goCart").onclick = () => { location.hash = "cart"; };
 
