@@ -62,6 +62,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
 <main id="shop">
   <input id="search" placeholder="🔍 دور على صنف...">
   <div class="banner"><b>أهلاً بيك 👋</b>اطلب وانت في مكانك، واحنا نجهزلك طلبك</div>
+  <button class="light reorder" hidden style="width:100%">🔁 كرر آخر طلب</button>
   <h2>الأقسام</h2>
   <div id="cats" class="cats"></div>
   <div id="products"><p class="muted">جاري التحميل...</p></div>
@@ -71,6 +72,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
 
 <main id="checkout" hidden>
   <p><a href="#">← كمّل تسوق</a></p>
+  <button class="light reorder" hidden style="width:100%;margin-bottom:10px">🔁 كرر آخر طلب</button>
   <h2 id="cartTitle">🧺 السلة</h2>
   <div class="card">
     <div id="cart"></div>
@@ -123,6 +125,9 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
       <label class="muted">صورة الصنف (اختياري)<input name="photo" type="file" accept="image/*"></label>
       <button>إضافة</button>
     </form>
+    <h2>🗂️ الأقسام</h2>
+    <div id="myCats"></div>
+    <input id="catPick" type="file" accept="image/*" hidden>
     <h2>🏷️ الأصناف</h2>
     <input id="mySearch" placeholder="🔍 دور في أصنافك...">
     <label><input id="onlyOut" type="checkbox"> اعرض الخلصان بس</label>
@@ -195,7 +200,7 @@ async function loadProducts() {
   if (error) { $("products").textContent = "مش قادرين نحمل الأصناف: " + error.message; return; }
   products = data;
   for (const id in cart) if (!products.some(p => p.id == id && p.available !== false)) delete cart[id];
-  showProducts(); showCart(); showMyProducts();
+  showProducts(); showCart(); showMyProducts(); showMyCats();
 }
 
 let cat = "";
@@ -214,13 +219,55 @@ const qtyText = (q, kg) => !kg ? String(q) : q < 1 ? q * 1000 + " جم" : q + " 
 const icons = [["ألبان","🧀"],["بقال","🛍️"],["مشروب","🥤"],["منظف","🧴"],["نظاف","🧴"],["خضر","🥦"],["فاكه","🍎"],["فواكه","🍎"],["لحوم","🥩"],["مخبوز","🍞"],["حلو","🍫"],["مجمد","🧊"]];
 const icon = c => (icons.find(x => String(c).includes(x[0])) || [0, "🛒"])[1];
 
+const catImage = c => settings.cat_images?.[c];
+const catArt = c => catImage(c) ? `<img src="${esc(catImage(c))}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">` : icon(c);
+
+function showMyCats() {
+  const names = [...new Set(products.map(p => p.category))];
+  $("myCats").innerHTML = names.map(c => `<div class="card row">
+    <span style="width:44px;height:44px;display:grid;place-items:center;font-size:28px">${catArt(c)}</span><span class="info">${esc(c)}</span>
+    <button class="light" data-catname="${esc(c)}">✏️ الاسم</button><button class="light" data-catphoto="${esc(c)}">📷</button></div>`).join("");
+}
+async function saveCatImages(cat_images) {
+  const { data, error } = await db.from("settings").update({ cat_images }).eq("id", 1).select();
+  if (fail(error)) return false;
+  if (!data.length) { alert("متحفظش، اتأكد إنك داخل بحساب صاحب المحل"); return false; }
+  settings.cat_images = cat_images;
+  return true;
+}
+let catFor = null;
+$("myCats").onclick = async e => {
+  const { catname, catphoto } = e.target.dataset;
+  if (catphoto) { catFor = catphoto; $("catPick").click(); return; }
+  if (!catname) return;
+  const name = prompt("اسم القسم الجديد", catname)?.trim();
+  if (!name || name === catname) return;
+  if (products.some(p => p.category === name) && !confirm("فيه قسم بالاسم ده، ندمج الاتنين؟")) return;
+  const { error } = await db.from("products").update({ category: name }).eq("category", catname);
+  if (fail(error)) return;
+  if (catImage(catname)) {
+    const images = { ...settings.cat_images, [name]: catImage(name) || catImage(catname) };
+    delete images[catname];
+    await saveCatImages(images);
+  }
+  loadProducts();
+};
+$("catPick").onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file || !catFor) return;
+  if (!settings.cat_images) return alert("لازم تشغّل سطر categories.sql في Supabase الأول");
+  const url = await uploadPhoto(file);
+  if (url && await saveCatImages({ ...settings.cat_images, [catFor]: url })) { showProducts(); showMyCats(); }
+};
+
 function showProducts() {
   const q = $("search").value.trim();
   const available = products.filter(p => p.available !== false);
   const names = [...new Set(available.map(p => p.category))];
   if (available.some(onSale)) names.unshift(OFFERS);
   if (!names.includes(cat)) cat = "";
-  $("cats").innerHTML = ["", ...names].map(c => `<button data-cat="${esc(c)}" class="${c === cat ? "on" : ""}"><i>${c === OFFERS ? "🔥" : c ? icon(c) : "🏪"}</i>${c ? esc(c) : "الكل"}</button>`).join("");
+  $("cats").innerHTML = ["", ...names].map(c => `<button data-cat="${esc(c)}" class="${c === cat ? "on" : ""}"><i>${c === OFFERS ? "🔥" : c ? catArt(c) : "🏪"}</i>${c ? esc(c) : "الكل"}</button>`).join("");
   const list = available.filter(p => (q || !cat || (cat === OFFERS ? onSale(p) : p.category === cat)) && plain(p.name).includes(plain(q)));
   $("products").innerHTML = list.length ? '<div class="grid">' + list.map(p => `<div class="card item">
       ${p.image_url ? `<img class="pic" src="${esc(p.image_url)}" alt="" loading="lazy">` : `<div class="pic">${icon(p.category)}</div>`}
@@ -278,6 +325,7 @@ async function loadSettings() {
   const { data } = await db.from("settings").select("*").eq("id", 1).maybeSingle();
   if (!data) return;
   settings = data;
+  showProducts(); showMyCats();
   $("waShop").hidden = !data.whatsapp;
   if (data.whatsapp) $("waShop").href = wa(data.whatsapp, "السلام عليكم، عندي استفسار");
   $("settingsForm").elements.whatsapp.value = data.whatsapp || "";
@@ -379,6 +427,8 @@ form.onsubmit = async e => {
   if (error?.code && track) { track = null; ({ error } = await db.from("orders").insert(order)); }
   $("send").disabled = false;
   if (fail(error)) return;
+  store("abu_last", items.filter(i => i.id !== "delivery" && i.id !== "note").map(({ id, qty, kg }) => ({ id, qty, kg })));
+  showReorder();
   store("abu_info", { customer_name: order.customer_name, phone: order.phone, address: form.address.value.trim() });
   if (track) store("abu_tracks", [track, ...(store("abu_tracks") || [])].slice(0, 5));
   spot = ""; $("locate").textContent = LOCATE;
@@ -389,6 +439,24 @@ form.onsubmit = async e => {
   showCart(); loadMine();
   alert("✅ طلبك وصل! هنكلمك قريب.");
 };
+
+// إعادة آخر طلب بأسعار النهارده
+function showReorder() {
+  const has = !!store("abu_last")?.length;
+  document.querySelectorAll(".reorder").forEach(b => b.hidden = !has);
+}
+function reorder() {
+  if (Object.keys(cart).length && !confirm("السلة فيها أصناف، نبدلها بآخر طلب؟")) return;
+  const last = store("abu_last") || [];
+  const ok = last.filter(i => products.some(p => p.id == i.id && p.available !== false && !!p.by_weight === !!i.kg));
+  if (!ok.length) return alert("أصناف آخر طلب مش متاحة دلوقتي");
+  for (const id in cart) delete cart[id];
+  for (const i of ok) cart[i.id] = i.qty;
+  showCart(); location.hash = "cart";
+  if (ok.length < last.length) alert("فيه " + (last.length - ok.length) + " صنف مش متاح دلوقتي، والباقي في السلة");
+}
+document.querySelectorAll(".reorder").forEach(b => b.onclick = reorder);
+showReorder();
 
 async function loadMine() {
   const tracks = store("abu_tracks") || [];
