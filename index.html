@@ -90,6 +90,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
       <input name="name" placeholder="اسم الصنف" required>
       <input name="price" type="number" step="0.01" min="0" placeholder="السعر" required>
       <input name="category" placeholder="القسم (بقالة، ألبان...)" required>
+      <label><input name="by_weight" type="checkbox"> بيتباع بالوزن (السعر للكيلو)</label>
       <label class="muted">صورة الصنف (اختياري)<input name="photo" type="file" accept="image/*"></label>
       <button>إضافة</button>
     </form>
@@ -155,6 +156,9 @@ async function loadProducts() {
 }
 
 let cat = "";
+const picked = {};
+const weights = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5];
+const qtyText = (q, kg) => !kg ? String(q) : q < 1 ? q * 1000 + " جم" : q + " كجم";
 const icons = [["ألبان","🧀"],["بقال","🛍️"],["مشروب","🥤"],["منظف","🧴"],["نظاف","🧴"],["خضر","🥦"],["فاكه","🍎"],["فواكه","🍎"],["لحوم","🥩"],["مخبوز","🍞"],["حلو","🍫"],["مجمد","🧊"]];
 const icon = c => (icons.find(x => String(c).includes(x[0])) || [0, "🛒"])[1];
 
@@ -167,8 +171,9 @@ function showProducts() {
   const list = available.filter(p => (!cat || p.category === cat) && p.name.includes(q));
   $("products").innerHTML = list.length ? '<div class="grid">' + list.map(p => `<div class="card item">
       ${p.image_url ? `<img class="pic" src="${esc(p.image_url)}" alt="" loading="lazy">` : `<div class="pic">${icon(p.category)}</div>`}
-      <div class="name">${esc(p.name)}</div><div class="price">${money(p.price)}</div>
-      <button data-add="${p.id}">${cart[p.id] ? "في السلة: " + cart[p.id] + " +" : "أضف للسلة"}</button></div>`).join("") + "</div>"
+      <div class="name">${esc(p.name)}</div><div class="price">${money(p.price)}${p.by_weight ? " / كيلو" : ""}</div>
+      ${p.by_weight ? `<select data-weight="${p.id}">${weights.map(w => `<option value="${w}" ${w === (picked[p.id] || 0.25) ? "selected" : ""}>${qtyText(w, true)} = ${money(p.price * w)}</option>`).join("")}</select>` : ""}
+      <button data-add="${p.id}">${cart[p.id] ? "في السلة: " + qtyText(cart[p.id], p.by_weight) + " +" : "أضف للسلة"}</button></div>`).join("") + "</div>"
     : '<p class="muted">مفيش أصناف.</p>';
 }
 
@@ -191,7 +196,7 @@ $("nav").onclick = e => {
 function cartItems() {
   return Object.entries(cart).map(([id, qty]) => {
     const p = products.find(x => x.id == id);
-    return { id: p.id, name: p.name, price: Number(p.price), qty };
+    return { id: p.id, name: p.name, price: Number(p.price), qty, kg: !!p.by_weight };
   });
 }
 const sum = items => Math.round(items.reduce((s, i) => s + i.price * i.qty, 0) * 100) / 100;
@@ -199,21 +204,28 @@ const sum = items => Math.round(items.reduce((s, i) => s + i.price * i.qty, 0) *
 function showCart() {
   const items = cartItems();
   $("cart").innerHTML = items.map(i => `<div class="row" style="margin-bottom:8px"><span>${esc(i.name)}</span>
-    <span><button class="light" data-add="${i.id}">+</button> <span class="qty">${i.qty}</span>
+    <span><button class="light" data-add="${i.id}">+</button> <span class="qty">${qtyText(i.qty, i.kg)}</span>
     <button class="light" data-remove="${i.id}">−</button></span></div>`).join("") || '<p class="muted">السلة فاضية.</p>';
   $("total").textContent = "الإجمالي: " + money(sum(items));
-  const n = items.reduce((t, i) => t + i.qty, 0);
+  const n = items.length;
   $("count").textContent = n ? "(" + n + ")" : "";
   showProducts();
 }
 
 document.addEventListener("click", e => {
   const { add, remove } = e.target.dataset;
-  if (add) cart[add] = (cart[add] || 0) + 1;
-  if (remove && --cart[remove] <= 0) delete cart[remove];
+  const p = products.find(x => x.id == (add || remove));
+  const step = p?.by_weight ? 0.25 : 1;
+  // زرار الصنف يضيف الوزن المختار، وزرار + في السلة يزود ربع
+  if (add) cart[add] = (cart[add] || 0) + (p?.by_weight && e.target.closest(".item") ? (picked[add] || 0.25) : step);
+  if (remove && (cart[remove] -= step) <= 0) delete cart[remove];
   if (add || remove) showCart();
 });
 $("search").oninput = showProducts;
+$("products").addEventListener("change", e => {
+  const id = e.target.dataset.weight;
+  if (id) picked[id] = Number(e.target.value);
+});
 
 const form = $("orderForm");
 form.delivery.onchange = () => {
@@ -253,7 +265,7 @@ async function loadOrders() {
       <div class="muted">${new Date(o.created_at).toLocaleString("ar-EG")}</div>
       <div>📞 <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a></div>
       <div>${o.delivery ? "🚚 " + esc(o.address) : "🏪 استلام من المحل"}</div>
-      <ul>${items.map(i => `<li>${esc(i.name)} × ${esc(i.qty)}</li>`).join("")}</ul>
+      <ul>${items.map(i => `<li>${esc(i.name)} × ${esc(qtyText(Number(i.qty), i.kg))}</li>`).join("")}</ul>
       <b>${money(o.total)}</b>
       ${Math.abs(real - o.total) > 0.01 ? `<div class="warn">⚠️ راجع السعر: بأسعارك الحالية ${money(real)}</div>` : ""}
       <select data-order="${o.id}">${statuses.map(s => `<option ${s === o.status ? "selected" : ""}>${s}</option>`).join("")}</select></div>`;
@@ -262,8 +274,10 @@ async function loadOrders() {
 
 function showMyProducts() {
   $("myProducts").innerHTML = products.map(p => `<div class="card">
-    <div class="row">${pic(p)}<span class="info">${esc(p.name)} - ${money(p.price)}</span><span class="muted">${p.available !== false ? "متاح" : "خلصان"}</span></div>
+    <div class="row">${pic(p)}<span class="info">${esc(p.name)} - ${money(p.price)}${p.by_weight ? " / كيلو" : ""}</span><span class="muted">${p.available !== false ? "متاح" : "خلصان"}</span></div>
     <button class="light" data-photo="${p.id}">📷 صورة</button>
+    <button class="light" data-weigh="${p.id}">⚖️ ${p.by_weight ? "خليه بالقطعة" : "بيع بالوزن"}</button>
+    <button class="light" data-rename="${p.id}">✏️ الاسم</button>
     <button class="light" data-price="${p.id}">تغيير السعر</button>
     <button class="light" data-toggle="${p.id}">${p.available !== false ? "خلصان" : "متاح"}</button>
     <button class="red" data-delete="${p.id}">حذف</button></div>`).join("");
@@ -289,11 +303,21 @@ $("photoPick").onchange = async e => {
 
 $("myProducts").onclick = async e => {
   if (e.target.dataset.photo) { photoFor = e.target.dataset.photo; $("photoPick").click(); return; }
-  const { price, toggle, delete: del } = e.target.dataset;
-  const p = products.find(x => x.id == (price || toggle || del));
+  const { price, toggle, delete: del, weigh, rename } = e.target.dataset;
+  const p = products.find(x => x.id == (price || toggle || del || weigh || rename));
   if (!p) return;
   let result;
-  if (price) {
+  if (weigh) {
+    const by_weight = !p.by_weight;
+    const value = prompt(by_weight ? "سعر الكيلو كام؟ (أرقام إنجليزي)" : "سعر القطعة كام؟ (أرقام إنجليزي)", p.price);
+    if (value === null || value.trim() === "" || !(Number(value) >= 0)) return;
+    delete cart[p.id];
+    result = await db.from("products").update({ by_weight, price: Number(value) }).eq("id", p.id);
+  } else if (rename) {
+    const name = prompt("اسم الصنف", p.name)?.trim();
+    if (!name) return;
+    result = await db.from("products").update({ name }).eq("id", p.id);
+  } else if (price) {
     const value = prompt("السعر الجديد (بالأرقام الإنجليزي)", p.price);
     if (value === null || value.trim() === "" || !(Number(value) >= 0)) return;
     result = await db.from("products").update({ price: Number(value) }).eq("id", p.id);
@@ -311,7 +335,7 @@ $("productForm").onsubmit = async e => {
   const f = e.target;
   const row = {
     name: f.elements["name"].value.trim(), price: Number(f.price.value),
-    category: f.category.value.trim(), available: true
+    category: f.category.value.trim(), available: true, by_weight: f.by_weight.checked
   };
   const file = f.photo.files[0];
   if (file) {
