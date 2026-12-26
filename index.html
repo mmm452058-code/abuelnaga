@@ -66,6 +66,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
   <div id="cats" class="cats"></div>
   <div id="products"><p class="muted">جاري التحميل...</p></div>
 
+  <p style="text-align:center"><a id="waShop" target="_blank" rel="noopener" hidden>💬 كلّمنا على واتساب</a></p>
   <footer><a href="#owner">دخول صاحب المحل</a></footer>
 </main>
 
@@ -109,6 +110,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <div id="tabOrders">
     <button id="sound" class="light">🔔 شغّل صوت الطلبات</button>
     <h2>📦 الطلبات</h2>
+    <label><input id="activeOnly" type="checkbox" checked> اخفي الطلبات اللي اتسلمت أو اتلغت</label>
     <div id="orders"></div>
     </div>
     <div id="tabItems" hidden>
@@ -133,6 +135,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <form id="settingsForm" class="card">
       <label class="muted">مصاريف التوصيل (ج.م)<input name="fee" inputmode="decimal" required></label>
       <label class="muted">أقل طلب للتوصيل (ج.م)<input name="min" inputmode="decimal" required></label>
+      <label class="muted">رقم واتساب المحل<input name="whatsapp" type="tel" maxlength="20" placeholder="01xxxxxxxxx"></label>
       <button>حفظ</button>
     </form>
     </div>
@@ -254,6 +257,13 @@ function cartItems() {
 }
 const sum = items => Math.round(items.reduce((s, i) => s + i.price * i.qty, 0) * 100) / 100;
 
+// رقم مصري بصيغة واتساب
+const wa = (phone, text) => {
+  let n = String(phone).replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/\D/g, "").replace(/^00/, "");
+  if (n.startsWith("0")) n = "2" + n;
+  return "https://wa.me/" + n + "?text=" + encodeURIComponent(text);
+};
+const messages = { "جديد": "استلمنا طلبك", "بيتجهز": "طلبك بيتجهز دلوقتي", "جاهز": "طلبك جاهز", "اتسلم": "شكراً لطلبك، نورتنا", "ملغي": "للأسف طلبك اتلغى" };
 let settings = { delivery_fee: 0, min_order: 0 };
 const feeNow = () => $("orderForm").delivery.checked ? Number(settings.delivery_fee) : 0;
 function showTotals(items) {
@@ -269,6 +279,9 @@ async function loadSettings() {
   const { data } = await db.from("settings").select("*").eq("id", 1).maybeSingle();
   if (!data) return;
   settings = data;
+  $("waShop").hidden = !data.whatsapp;
+  if (data.whatsapp) $("waShop").href = wa(data.whatsapp, "السلام عليكم، عندي استفسار");
+  $("settingsForm").elements.whatsapp.value = data.whatsapp || "";
   const f = $("settingsForm");
   f.elements.fee.value = data.delivery_fee; f.elements.min.value = data.min_order;
   showTotals(cartItems());
@@ -277,7 +290,7 @@ $("settingsForm").onsubmit = async e => {
   e.preventDefault();
   const delivery_fee = num(e.target.elements.fee.value), min_order = num(e.target.elements.min.value);
   if (!(delivery_fee >= 0) || !(min_order >= 0)) return alert("اكتب أرقام صحيحة");
-  const { data, error } = await db.from("settings").update({ delivery_fee, min_order }).eq("id", 1).select();
+  const { data, error } = await db.from("settings").update({ delivery_fee, min_order, whatsapp: e.target.elements.whatsapp.value.trim() }).eq("id", 1).select();
   if (fail(error)) return;
   if (!data.length) return alert("متحفظش، اتأكد إنك داخل بحساب صاحب المحل");
   await loadSettings(); alert("✅ اتحفظ");
@@ -417,17 +430,21 @@ async function loadOrders() {
   const snapshot = JSON.stringify(data.map(o => [o.id, o.status]));
   if (snapshot === shown) return;
   shown = snapshot;
-  $("orders").innerHTML = data.map(o => {
+  const done = store("abu_done") || {};
+  const visible = data.filter(o => !$("activeOnly").checked || !["اتسلم", "ملغي"].includes(o.status));
+  $("orders").innerHTML = visible.map(o => {
     const items = Array.isArray(o.items) ? o.items : [];
     // مقارنة إجمالي الطلب بأسعارك الحالية
     const real = sum(items.map(i => ({ price: Number(products.find(p => p.id == i.id)?.price ?? i.price), qty: Number(i.qty) })));
+    const text = `أهلاً ${o.customer_name}، ${messages[o.status] || "بخصوص طلبك"} (طلب #${o.id} - ${money(o.total)}) - سوبر ماركت ابوالنجا`;
     return `<div class="card"><b>طلب #${o.id} - ${esc(o.customer_name)}</b>
       <div class="muted">${new Date(o.created_at).toLocaleString("ar-EG")}</div>
       <div>📞 <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a></div>
       <div>${o.delivery ? "🚚 " + addressHtml(o.address) : "🏪 استلام من المحل"}</div>
-      <ul>${items.map(i => `<li>${esc(i.name)} × ${esc(qtyText(Number(i.qty), i.kg))}</li>`).join("")}</ul>
+      <div style="margin:8px 0">${items.map((i, n) => `<label style="display:block;padding:6px 0"><input type="checkbox" data-done="${o.id}:${n}" ${done[o.id + ":" + n] ? "checked" : ""}> ${esc(i.name)} × ${esc(qtyText(Number(i.qty), i.kg))}</label>`).join("")}</div>
       <b>${money(o.total)}</b>
       ${Math.abs(real - o.total) > 0.01 ? `<div class="warn">⚠️ راجع السعر: بأسعارك الحالية ${money(real)}</div>` : ""}
+      <a href="${esc(wa(o.phone, text))}" target="_blank" rel="noopener">💬 ابعتله على واتساب</a>
       <select data-order="${o.id}">${statuses.map(s => `<option ${s === o.status ? "selected" : ""}>${s}</option>`).join("")}</select></div>`;
   }).join("") || '<p class="muted">لسه مفيش طلبات.</p>';
 }
@@ -448,10 +465,18 @@ function showMyProducts() {
 }
 
 $("owner").addEventListener("change", async e => {
+  const key = e.target.dataset.done;
+  if (key) {
+    const done = store("abu_done") || {};
+    if (e.target.checked) done[key] = 1; else delete done[key];
+    store("abu_done", done);
+    return;
+  }
+  if (e.target.id === "activeOnly") { shown = ""; loadOrders(); return; }
   const id = e.target.dataset.order;
   if (!id) return;
   const { error } = await db.from("orders").update({ status: e.target.value }).eq("id", id);
-  fail(error);
+  if (!fail(error)) loadOrders();
 });
 
 let photoFor = null;
