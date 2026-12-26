@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>سوبر ماركت ابوالنجا</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f4f6f4;color:#1c261f}
+header{background:#14653a;color:#fff;padding:16px;text-align:center}
+header h1{margin:0;font-size:22px}
+main{max-width:600px;margin:auto;padding:12px}
+.card{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0001}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+input,textarea,select{width:100%;padding:12px;margin:5px 0;border:1px solid #ccd5ce;border-radius:8px;font:inherit}
+input[type=checkbox]{width:auto}
+button{padding:10px 14px;border:0;border-radius:8px;background:#14653a;color:#fff;font:inherit;cursor:pointer}
+button:disabled{opacity:.5}
+button.light{background:#e4eee7;color:#14653a}
+button.red{background:#b3261e}
+h2{font-size:18px;margin:18px 4px 8px}
+.thumb{width:72px;height:72px;object-fit:cover;border-radius:10px;flex:none}
+.info{flex:1}
+.muted{color:#6a756d;font-size:14px}
+.warn{color:#b3261e;font-weight:bold}
+[hidden]{display:none!important}
+.qty{min-width:26px;text-align:center;display:inline-block}
+footer{text-align:center;padding:24px}
+a{color:#14653a}
+body{background:#fbfcfb;padding-bottom:80px}
+header{background:linear-gradient(#e6f4e9,#fbfcfb);color:#14653a;padding:18px 16px 8px}
+#search{border-radius:14px;background:#fff}
+.banner{background:linear-gradient(120deg,#2f9e57,#14653a);color:#fff;border-radius:18px;padding:20px;margin:8px 0}
+.banner b{font-size:21px;display:block}
+.cats{display:flex;gap:12px;overflow-x:auto;padding:4px 0 8px}
+.cats button{background:none;color:#1c261f;padding:0;flex:none;min-width:72px;font-size:14px}
+.cats i{display:grid;place-items:center;width:62px;height:62px;margin:0 auto 4px;border-radius:50%;background:#e8f4eb;font-style:normal;font-size:28px}
+.cats button.on{font-weight:bold;color:#14653a}
+.cats button.on i{outline:2px solid #2f9e57}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.item{display:flex;flex-direction:column;gap:6px;text-align:center;margin:0}
+.item .pic{width:100%;aspect-ratio:1;object-fit:contain;display:grid;place-items:center;font-size:56px}
+.item .name{flex:1}
+.price{color:#2f9e57;font-weight:bold}
+.item button{background:#2f9e57;width:100%}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;display:flex;justify-content:space-around;box-shadow:0 -2px 8px #0001;padding:6px}
+nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
+</style>
+</head>
+<body>
+<header><h1>🛒 سوبر ماركت ابوالنجا</h1></header>
+
+<main id="shop">
+  <input id="search" placeholder="🔍 دور على صنف...">
+  <div class="banner"><b>أهلاً بيك 👋</b>اطلب من البيت، واحنا نجهزلك طلبك</div>
+  <h2>الأقسام</h2>
+  <div id="cats" class="cats"></div>
+  <div id="products"><p class="muted">جاري التحميل...</p></div>
+
+  <h2 id="cartTitle">🧺 السلة</h2>
+  <div class="card">
+    <div id="cart"></div>
+    <b id="total"></b>
+  </div>
+
+  <form id="orderForm" class="card">
+    <input name="customer_name" placeholder="الاسم" required maxlength="80">
+    <input name="phone" type="tel" placeholder="رقم الموبايل" required maxlength="20">
+    <label><input type="checkbox" name="delivery" checked> توصيل للبيت</label>
+    <textarea name="address" placeholder="العنوان" required maxlength="300"></textarea>
+    <button id="send">إرسال الطلب</button>
+  </form>
+  <footer><a href="#owner">دخول صاحب المحل</a></footer>
+</main>
+
+<main id="owner" hidden>
+  <p><a href="#">← رجوع للمتجر</a></p>
+  <form id="loginForm" class="card">
+    <input name="email" type="email" placeholder="الإيميل" required>
+    <input name="password" type="password" placeholder="كلمة السر" required>
+    <button>دخول</button>
+  </form>
+  <div id="panel" hidden>
+    <button id="refresh" class="light">🔄 تحديث</button>
+    <button id="logout" class="light">خروج</button>
+    <h2>📦 الطلبات</h2>
+    <div id="orders"></div>
+    <h2>➕ إضافة صنف</h2>
+    <form id="productForm" class="card">
+      <input name="name" placeholder="اسم الصنف" required>
+      <input name="price" type="number" step="0.01" min="0" placeholder="السعر" required>
+      <input name="category" placeholder="القسم (بقالة، ألبان...)" required>
+      <label class="muted">صورة الصنف (اختياري)<input name="photo" type="file" accept="image/*"></label>
+      <button>إضافة</button>
+    </form>
+    <h2>🏷️ الأصناف</h2>
+    <div id="myProducts"></div>
+    <input id="photoPick" type="file" accept="image/*" hidden>
+  </div>
+</main>
+
+<nav id="nav">
+  <button data-go="top">🏠<br>الرئيسية</button>
+  <button data-go="cart">🧺<br>السلة <b id="count"></b></button>
+  <button data-go="search">🔍<br>بحث</button>
+  <button data-go="owner">👤<br>صاحب المحل</button>
+</nav>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const db = supabase.createClient(
+  "https://ifwskpwsvqcvpsrmnxvy.supabase.co",
+  "sb_publishable_ntWBeJKX2dUMyxqdaeUZoQ_4yvyR5XK"
+);
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money = n => Number(n || 0).toFixed(2) + " ج.م";
+let products = [];
+const cart = {};
+
+const pic = p => p.image_url ? `<img class="thumb" src="${esc(p.image_url)}" alt="" loading="lazy">` : "";
+
+// تصغير الصورة ورفعها وإرجاع رابطها
+async function uploadPhoto(file) {
+  try {
+    const img = await createImageBitmap(file);
+    const scale = Math.min(1, 600 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.8));
+    const path = Date.now() + "-" + Math.random().toString(36).slice(2, 8) + ".jpg";
+    const { error } = await db.storage.from("products").upload(path, blob, { contentType: "image/jpeg" });
+    if (fail(error)) return null;
+    return db.storage.from("products").getPublicUrl(path).data.publicUrl;
+  } catch (e) {
+    fail({ message: "الصورة دي مش نافعة، جرب صورة تانية" });
+    return null;
+  }
+}
+
+function fail(error) {
+  if (error) alert("حصلت مشكلة: " + error.message);
+  return !!error;
+}
+
+async function loadProducts() {
+  const { data, error } = await db.from("products").select("*").order("category").order("name");
+  if (error) { $("products").textContent = "مش قادرين نحمل الأصناف: " + error.message; return; }
+  products = data;
+  for (const id in cart) if (!products.some(p => p.id == id && p.available !== false)) delete cart[id];
+  showProducts(); showCart(); showMyProducts();
+}
+
+let cat = "";
+const icons = [["ألبان","🧀"],["بقال","🛍️"],["مشروب","🥤"],["منظف","🧴"],["نظاف","🧴"],["خضر","🥦"],["فاكه","🍎"],["فواكه","🍎"],["لحوم","🥩"],["مخبوز","🍞"],["حلو","🍫"],["مجمد","🧊"]];
+const icon = c => (icons.find(x => String(c).includes(x[0])) || [0, "🛒"])[1];
+
+function showProducts() {
+  const q = $("search").value.trim();
+  const available = products.filter(p => p.available !== false);
+  const names = [...new Set(available.map(p => p.category))];
+  if (!names.includes(cat)) cat = "";
+  $("cats").innerHTML = ["", ...names].map(c => `<button data-cat="${esc(c)}" class="${c === cat ? "on" : ""}"><i>${c ? icon(c) : "🏪"}</i>${c ? esc(c) : "الكل"}</button>`).join("");
+  const list = available.filter(p => (!cat || p.category === cat) && p.name.includes(q));
+  $("products").innerHTML = list.length ? '<div class="grid">' + list.map(p => `<div class="card item">
+      ${p.image_url ? `<img class="pic" src="${esc(p.image_url)}" alt="" loading="lazy">` : `<div class="pic">${icon(p.category)}</div>`}
+      <div class="name">${esc(p.name)}</div><div class="price">${money(p.price)}</div>
+      <button data-add="${p.id}">${cart[p.id] ? "في السلة: " + cart[p.id] + " +" : "أضف للسلة"}</button></div>`).join("") + "</div>"
+    : '<p class="muted">مفيش أصناف.</p>';
+}
+
+$("cats").onclick = e => {
+  const b = e.target.closest("[data-cat]");
+  if (b) { cat = b.dataset.cat; showProducts(); }
+};
+$("nav").onclick = e => {
+  const go = e.target.closest("[data-go]")?.dataset.go;
+  if (!go) return;
+  if (go === "owner") { location.hash = "owner"; scrollTo(0, 0); return; }
+  if (location.hash) location.hash = "";
+  setTimeout(() => {
+    if (go === "top") scrollTo({ top: 0, behavior: "smooth" });
+    if (go === "cart") $("cartTitle").scrollIntoView({ behavior: "smooth" });
+    if (go === "search") { scrollTo(0, 0); $("search").focus(); }
+  }, 50);
+};
+
+function cartItems() {
+  return Object.entries(cart).map(([id, qty]) => {
+    const p = products.find(x => x.id == id);
+    return { id: p.id, name: p.name, price: Number(p.price), qty };
+  });
+}
+const sum = items => Math.round(items.reduce((s, i) => s + i.price * i.qty, 0) * 100) / 100;
+
+function showCart() {
+  const items = cartItems();
+  $("cart").innerHTML = items.map(i => `<div class="row" style="margin-bottom:8px"><span>${esc(i.name)}</span>
+    <span><button class="light" data-add="${i.id}">+</button> <span class="qty">${i.qty}</span>
+    <button class="light" data-remove="${i.id}">−</button></span></div>`).join("") || '<p class="muted">السلة فاضية.</p>';
+  $("total").textContent = "الإجمالي: " + money(sum(items));
+  const n = items.reduce((t, i) => t + i.qty, 0);
+  $("count").textContent = n ? "(" + n + ")" : "";
+  showProducts();
+}
+
+document.addEventListener("click", e => {
+  const { add, remove } = e.target.dataset;
+  if (add) cart[add] = (cart[add] || 0) + 1;
+  if (remove && --cart[remove] <= 0) delete cart[remove];
+  if (add || remove) showCart();
+});
+$("search").oninput = showProducts;
+
+const form = $("orderForm");
+form.delivery.onchange = () => {
+  form.address.hidden = !form.delivery.checked;
+  form.address.required = form.delivery.checked;
+};
+form.onsubmit = async e => {
+  e.preventDefault();
+  const items = cartItems();
+  if (!items.length) return alert("السلة فاضية");
+  $("send").disabled = true;
+  const { error } = await db.from("orders").insert({
+    customer_name: form.customer_name.value.trim(),
+    phone: form.phone.value.trim(),
+    delivery: form.delivery.checked,
+    address: form.delivery.checked ? form.address.value.trim() : "",
+    items, total: sum(items), status: "جديد"
+  });
+  $("send").disabled = false;
+  if (fail(error)) return;
+  for (const id in cart) delete cart[id];
+  form.reset(); form.delivery.onchange(); showCart();
+  alert("✅ طلبك وصل! هنكلمك قريب.");
+};
+
+/* لوحة صاحب المحل */
+const statuses = ["جديد", "بيتجهز", "جاهز", "اتسلم", "ملغي"];
+
+async function loadOrders() {
+  const { data, error } = await db.from("orders").select("*").order("created_at", { ascending: false }).limit(100);
+  if (fail(error)) return;
+  $("orders").innerHTML = data.map(o => {
+    const items = Array.isArray(o.items) ? o.items : [];
+    // مقارنة إجمالي الطلب بأسعارك الحالية
+    const real = sum(items.map(i => ({ price: Number(products.find(p => p.id == i.id)?.price ?? i.price), qty: Number(i.qty) })));
+    return `<div class="card"><b>طلب #${o.id} - ${esc(o.customer_name)}</b>
+      <div class="muted">${new Date(o.created_at).toLocaleString("ar-EG")}</div>
+      <div>📞 <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a></div>
+      <div>${o.delivery ? "🚚 " + esc(o.address) : "🏪 استلام من المحل"}</div>
+      <ul>${items.map(i => `<li>${esc(i.name)} × ${esc(i.qty)}</li>`).join("")}</ul>
+      <b>${money(o.total)}</b>
+      ${Math.abs(real - o.total) > 0.01 ? `<div class="warn">⚠️ راجع السعر: بأسعارك الحالية ${money(real)}</div>` : ""}
+      <select data-order="${o.id}">${statuses.map(s => `<option ${s === o.status ? "selected" : ""}>${s}</option>`).join("")}</select></div>`;
+  }).join("") || '<p class="muted">لسه مفيش طلبات.</p>';
+}
+
+function showMyProducts() {
+  $("myProducts").innerHTML = products.map(p => `<div class="card">
+    <div class="row">${pic(p)}<span class="info">${esc(p.name)} - ${money(p.price)}</span><span class="muted">${p.available !== false ? "متاح" : "خلصان"}</span></div>
+    <button class="light" data-photo="${p.id}">📷 صورة</button>
+    <button class="light" data-price="${p.id}">تغيير السعر</button>
+    <button class="light" data-toggle="${p.id}">${p.available !== false ? "خلصان" : "متاح"}</button>
+    <button class="red" data-delete="${p.id}">حذف</button></div>`).join("");
+}
+
+$("owner").addEventListener("change", async e => {
+  const id = e.target.dataset.order;
+  if (!id) return;
+  const { error } = await db.from("orders").update({ status: e.target.value }).eq("id", id);
+  fail(error);
+});
+
+let photoFor = null;
+$("photoPick").onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file || !photoFor) return;
+  const url = await uploadPhoto(file);
+  if (!url) return;
+  const { error } = await db.from("products").update({ image_url: url }).eq("id", photoFor);
+  if (!fail(error)) loadProducts();
+};
+
+$("myProducts").onclick = async e => {
+  if (e.target.dataset.photo) { photoFor = e.target.dataset.photo; $("photoPick").click(); return; }
+  const { price, toggle, delete: del } = e.target.dataset;
+  const p = products.find(x => x.id == (price || toggle || del));
+  if (!p) return;
+  let result;
+  if (price) {
+    const value = prompt("السعر الجديد (بالأرقام الإنجليزي)", p.price);
+    if (value === null || value.trim() === "" || !(Number(value) >= 0)) return;
+    result = await db.from("products").update({ price: Number(value) }).eq("id", p.id);
+  } else if (toggle) {
+    result = await db.from("products").update({ available: p.available === false }).eq("id", p.id);
+  } else {
+    if (!confirm("تحذف " + p.name + "؟")) return;
+    result = await db.from("products").delete().eq("id", p.id);
+  }
+  if (!fail(result.error)) loadProducts();
+};
+
+$("productForm").onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  const row = {
+    name: f.elements["name"].value.trim(), price: Number(f.price.value),
+    category: f.category.value.trim(), available: true
+  };
+  const file = f.photo.files[0];
+  if (file) {
+    row.image_url = await uploadPhoto(file);
+    if (!row.image_url) return;
+  }
+  const { error } = await db.from("products").insert(row);
+  if (!fail(error)) { f.reset(); loadProducts(); }
+};
+
+async function route() {
+  const owner = location.hash === "#owner";
+  $("shop").hidden = owner;
+  $("owner").hidden = !owner;
+  if (!owner) return;
+  const { data } = await db.auth.getSession();
+  $("loginForm").hidden = !!data.session;
+  $("panel").hidden = !data.session;
+  if (data.session) { await loadProducts(); loadOrders(); }
+}
+
+$("loginForm").onsubmit = async e => {
+  e.preventDefault();
+  const { error } = await db.auth.signInWithPassword({
+    email: e.target.email.value.trim(), password: e.target.password.value
+  });
+  if (!fail(error)) { e.target.reset(); route(); }
+};
+$("logout").onclick = async () => { await db.auth.signOut(); $("orders").innerHTML = ""; route(); };
+$("refresh").onclick = async () => { await loadProducts(); loadOrders(); };
+window.onhashchange = route;
+
+loadProducts().then(route);
+</script>
+</body>
+</html>
