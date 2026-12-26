@@ -45,6 +45,8 @@ header{background:linear-gradient(#e6f4e9,#fbfcfb);color:#14653a;padding:18px 16
 .item button{background:#2f9e57;width:100%}
 nav{position:fixed;bottom:0;left:0;right:0;background:#fff;display:flex;justify-content:space-around;box-shadow:0 -2px 8px #0001;padding:6px}
 nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
+.stepper{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.item .stepper button{width:44px;height:44px;padding:0;font-size:24px;background:#e8f4eb;color:#14653a}
 </style>
 </head>
 <body>
@@ -157,8 +159,13 @@ async function loadProducts() {
 
 let cat = "";
 const picked = {};
-const weights = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5];
-const qtyText = (q, kg) => !kg ? String(q) : q < 1 ? q * 1000 + " جم" : q + " كجم";
+// يقبل الأرقام العربي والإنجليزي
+const num = v => Number(String(v).trim().replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace("٫", "."));
+const round3 = n => Math.round(n * 1000) / 1000;
+const weightOf = id => picked[id] ?? 0.5;
+
+
+const qtyText = (q, kg) => !kg ? String(q) : q < 1 ? Math.round(q * 1000) + " جم" : q + " كجم";
 const icons = [["ألبان","🧀"],["بقال","🛍️"],["مشروب","🥤"],["منظف","🧴"],["نظاف","🧴"],["خضر","🥦"],["فاكه","🍎"],["فواكه","🍎"],["لحوم","🥩"],["مخبوز","🍞"],["حلو","🍫"],["مجمد","🧊"]];
 const icon = c => (icons.find(x => String(c).includes(x[0])) || [0, "🛒"])[1];
 
@@ -172,7 +179,8 @@ function showProducts() {
   $("products").innerHTML = list.length ? '<div class="grid">' + list.map(p => `<div class="card item">
       ${p.image_url ? `<img class="pic" src="${esc(p.image_url)}" alt="" loading="lazy">` : `<div class="pic">${icon(p.category)}</div>`}
       <div class="name">${esc(p.name)}</div><div class="price">${money(p.price)}${p.by_weight ? " / كيلو" : ""}</div>
-      ${p.by_weight ? `<select data-weight="${p.id}">${weights.map(w => `<option value="${w}" ${w === (picked[p.id] || 0.25) ? "selected" : ""}>${qtyText(w, true)} = ${money(p.price * w)}</option>`).join("")}</select>` : ""}
+      ${p.by_weight ? `<div class="stepper"><button type="button" data-step="1" data-id="${p.id}">+</button><b>${qtyText(weightOf(p.id), true)}</b><button type="button" data-step="-1" data-id="${p.id}">−</button></div>
+      <div class="price">${money(p.price * weightOf(p.id))}</div>` : ""}
       <button data-add="${p.id}">${cart[p.id] ? "في السلة: " + qtyText(cart[p.id], p.by_weight) + " +" : "أضف للسلة"}</button></div>`).join("") + "</div>"
     : '<p class="muted">مفيش أصناف.</p>';
 }
@@ -215,16 +223,23 @@ function showCart() {
 document.addEventListener("click", e => {
   const { add, remove } = e.target.dataset;
   const p = products.find(x => x.id == (add || remove));
-  const step = p?.by_weight ? 0.25 : 1;
-  // زرار الصنف يضيف الوزن المختار، وزرار + في السلة يزود ربع
-  if (add) cart[add] = (cart[add] || 0) + (p?.by_weight && e.target.closest(".item") ? (picked[add] || 0.25) : step);
-  if (remove && (cart[remove] -= step) <= 0) delete cart[remove];
+  const step = p?.by_weight ? 0.05 : 1;
+  if (add) {
+    // زرار الصنف يضيف الوزن المختار، وزرار + في السلة يزود 50 جم
+    const amount = p?.by_weight && e.target.closest(".item") ? weightOf(add) : step;
+    if (p?.by_weight && e.target.closest(".item") && !(amount >= 0.1)) return alert("أقل وزن 100 جرام");
+    cart[add] = round3((cart[add] || 0) + amount);
+  }
+  if (remove) {
+    cart[remove] = round3(cart[remove] - step);
+    if (cart[remove] < 0.1) delete cart[remove];
+  }
   if (add || remove) showCart();
 });
 $("search").oninput = showProducts;
-$("products").addEventListener("change", e => {
-  const id = e.target.dataset.weight;
-  if (id) picked[id] = Number(e.target.value);
+$("products").addEventListener("click", e => {
+  const { step, id } = e.target.dataset;
+  if (step) { picked[id] = Math.max(0.1, round3(weightOf(id) + step * 0.05)); showProducts(); }
 });
 
 const form = $("orderForm");
@@ -309,18 +324,18 @@ $("myProducts").onclick = async e => {
   let result;
   if (weigh) {
     const by_weight = !p.by_weight;
-    const value = prompt(by_weight ? "سعر الكيلو كام؟ (أرقام إنجليزي)" : "سعر القطعة كام؟ (أرقام إنجليزي)", p.price);
-    if (value === null || value.trim() === "" || !(Number(value) >= 0)) return;
+    const value = prompt(by_weight ? "سعر الكيلو كام؟ " : "سعر القطعة كام؟ ", p.price);
+    if (value === null || value.trim() === "" || !(num(value) >= 0)) return;
     delete cart[p.id];
-    result = await db.from("products").update({ by_weight, price: Number(value) }).eq("id", p.id);
+    result = await db.from("products").update({ by_weight, price: num(value) }).eq("id", p.id);
   } else if (rename) {
     const name = prompt("اسم الصنف", p.name)?.trim();
     if (!name) return;
     result = await db.from("products").update({ name }).eq("id", p.id);
   } else if (price) {
-    const value = prompt("السعر الجديد (بالأرقام الإنجليزي)", p.price);
-    if (value === null || value.trim() === "" || !(Number(value) >= 0)) return;
-    result = await db.from("products").update({ price: Number(value) }).eq("id", p.id);
+    const value = prompt("السعر الجديد ", p.price);
+    if (value === null || value.trim() === "" || !(num(value) >= 0)) return;
+    result = await db.from("products").update({ price: num(value) }).eq("id", p.id);
   } else if (toggle) {
     result = await db.from("products").update({ available: p.available === false }).eq("id", p.id);
   } else {
