@@ -27,6 +27,24 @@ h2{font-size:18px;margin:18px 4px 8px}
 .qty{min-width:26px;text-align:center;display:inline-block}
 footer{text-align:center;padding:24px}
 a{color:#14653a}
+body{background:#fbfcfb;padding-bottom:80px}
+header{background:linear-gradient(#e6f4e9,#fbfcfb);color:#14653a;padding:18px 16px 8px}
+#search{border-radius:14px;background:#fff}
+.banner{background:linear-gradient(120deg,#2f9e57,#14653a);color:#fff;border-radius:18px;padding:20px;margin:8px 0}
+.banner b{font-size:21px;display:block}
+.cats{display:flex;gap:12px;overflow-x:auto;padding:4px 0 8px}
+.cats button{background:none;color:#1c261f;padding:0;flex:none;min-width:72px;font-size:14px}
+.cats i{display:grid;place-items:center;width:62px;height:62px;margin:0 auto 4px;border-radius:50%;background:#e8f4eb;font-style:normal;font-size:28px}
+.cats button.on{font-weight:bold;color:#14653a}
+.cats button.on i{outline:2px solid #2f9e57}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.item{display:flex;flex-direction:column;gap:6px;text-align:center;margin:0}
+.item .pic{width:100%;aspect-ratio:1;object-fit:contain;display:grid;place-items:center;font-size:56px}
+.item .name{flex:1}
+.price{color:#2f9e57;font-weight:bold}
+.item button{background:#2f9e57;width:100%}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;display:flex;justify-content:space-around;box-shadow:0 -2px 8px #0001;padding:6px}
+nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
 </style>
 </head>
 <body>
@@ -34,9 +52,12 @@ a{color:#14653a}
 
 <main id="shop">
   <input id="search" placeholder="🔍 دور على صنف...">
+  <div class="banner"><b>أهلاً بيك 👋</b>اطلب من البيت، واحنا نجهزلك طلبك</div>
+  <h2>الأقسام</h2>
+  <div id="cats" class="cats"></div>
   <div id="products"><p class="muted">جاري التحميل...</p></div>
 
-  <h2>🧺 السلة</h2>
+  <h2 id="cartTitle">🧺 السلة</h2>
   <div class="card">
     <div id="cart"></div>
     <b id="total"></b>
@@ -77,6 +98,13 @@ a{color:#14653a}
     <input id="photoPick" type="file" accept="image/*" hidden>
   </div>
 </main>
+
+<nav id="nav">
+  <button data-go="top">🏠<br>الرئيسية</button>
+  <button data-go="cart">🧺<br>السلة <b id="count"></b></button>
+  <button data-go="search">🔍<br>بحث</button>
+  <button data-go="owner">👤<br>صاحب المحل</button>
+</nav>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
@@ -126,17 +154,39 @@ async function loadProducts() {
   showProducts(); showCart(); showMyProducts();
 }
 
+let cat = "";
+const icons = [["ألبان","🧀"],["بقال","🛍️"],["مشروب","🥤"],["منظف","🧴"],["نظاف","🧴"],["خضر","🥦"],["فاكه","🍎"],["فواكه","🍎"],["لحوم","🥩"],["مخبوز","🍞"],["حلو","🍫"],["مجمد","🧊"]];
+const icon = c => (icons.find(x => String(c).includes(x[0])) || [0, "🛒"])[1];
+
 function showProducts() {
   const q = $("search").value.trim();
-  const list = products.filter(p => p.available !== false && p.name.includes(q));
-  let last = null;
-  $("products").innerHTML = list.map(p => {
-    const head = p.category !== last ? `<h2>${esc(p.category)}</h2>` : "";
-    last = p.category;
-    return head + `<div class="card row">${pic(p)}<div class="info">${esc(p.name)}<br><span class="muted">${money(p.price)}</span></div>
-      <button data-add="${p.id}">أضف</button></div>`;
-  }).join("") || '<p class="muted">مفيش أصناف.</p>';
+  const available = products.filter(p => p.available !== false);
+  const names = [...new Set(available.map(p => p.category))];
+  if (!names.includes(cat)) cat = "";
+  $("cats").innerHTML = ["", ...names].map(c => `<button data-cat="${esc(c)}" class="${c === cat ? "on" : ""}"><i>${c ? icon(c) : "🏪"}</i>${c ? esc(c) : "الكل"}</button>`).join("");
+  const list = available.filter(p => (!cat || p.category === cat) && p.name.includes(q));
+  $("products").innerHTML = list.length ? '<div class="grid">' + list.map(p => `<div class="card item">
+      ${p.image_url ? `<img class="pic" src="${esc(p.image_url)}" alt="" loading="lazy">` : `<div class="pic">${icon(p.category)}</div>`}
+      <div class="name">${esc(p.name)}</div><div class="price">${money(p.price)}</div>
+      <button data-add="${p.id}">${cart[p.id] ? "في السلة: " + cart[p.id] + " +" : "أضف للسلة"}</button></div>`).join("") + "</div>"
+    : '<p class="muted">مفيش أصناف.</p>';
 }
+
+$("cats").onclick = e => {
+  const b = e.target.closest("[data-cat]");
+  if (b) { cat = b.dataset.cat; showProducts(); }
+};
+$("nav").onclick = e => {
+  const go = e.target.closest("[data-go]")?.dataset.go;
+  if (!go) return;
+  if (go === "owner") { location.hash = "owner"; scrollTo(0, 0); return; }
+  if (location.hash) location.hash = "";
+  setTimeout(() => {
+    if (go === "top") scrollTo({ top: 0, behavior: "smooth" });
+    if (go === "cart") $("cartTitle").scrollIntoView({ behavior: "smooth" });
+    if (go === "search") { scrollTo(0, 0); $("search").focus(); }
+  }, 50);
+};
 
 function cartItems() {
   return Object.entries(cart).map(([id, qty]) => {
@@ -152,6 +202,9 @@ function showCart() {
     <span><button class="light" data-add="${i.id}">+</button> <span class="qty">${i.qty}</span>
     <button class="light" data-remove="${i.id}">−</button></span></div>`).join("") || '<p class="muted">السلة فاضية.</p>';
   $("total").textContent = "الإجمالي: " + money(sum(items));
+  const n = items.reduce((t, i) => t + i.qty, 0);
+  $("count").textContent = n ? "(" + n + ")" : "";
+  showProducts();
 }
 
 document.addEventListener("click", e => {
