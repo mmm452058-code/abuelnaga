@@ -83,7 +83,8 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <input name="customer_name" placeholder="الاسم" required maxlength="80">
     <input name="phone" type="tel" placeholder="رقم الموبايل" required maxlength="20">
     <label><input type="checkbox" name="delivery" checked> التوصيل وانت في مكانك</label>
-    <textarea name="address" placeholder="العنوان" required maxlength="300"></textarea>
+    <textarea name="address" placeholder="العنوان (الشارع وعلامة مميزة)" required maxlength="220"></textarea>
+    <button type="button" id="locate" class="light">📍 ابعت موقعي مع الطلب</button>
     <button id="send">إرسال الطلب</button>
   </form>
   <div id="mine" hidden><h2>🚚 طلباتي</h2><div id="myOrders"></div></div>
@@ -103,6 +104,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
       <button data-tab="Orders" style="flex:1">📦 الطلبات</button>
       <button data-tab="Items" class="light" style="flex:1">🏷️ الأصناف</button>
       <button data-tab="Settings" class="light" style="flex:1">🚚 التوصيل</button>
+      <button data-tab="Report" class="light" style="flex:1">📊 التقرير</button>
     </div>
     <div id="tabOrders">
     <button id="sound" class="light">🔔 شغّل صوت الطلبات</button>
@@ -120,9 +122,12 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
       <button>إضافة</button>
     </form>
     <h2>🏷️ الأصناف</h2>
+    <input id="mySearch" placeholder="🔍 دور في أصنافك...">
+    <label><input id="onlyOut" type="checkbox"> اعرض الخلصان بس</label>
     <div id="myProducts"></div>
     <input id="photoPick" type="file" accept="image/*" hidden>
     </div>
+    <div id="tabReport" hidden><div id="report"></div></div>
     <div id="tabSettings" hidden>
     <h2>🚚 التوصيل</h2>
     <form id="settingsForm" class="card">
@@ -319,9 +324,22 @@ $("products").addEventListener("click", e => {
 });
 
 const form = $("orderForm");
+const LOCATE = "📍 ابعت موقعي مع الطلب";
+let spot = "";
+$("locate").onclick = () => {
+  const failed = () => { $("locate").textContent = LOCATE; alert("مقدرناش نحدد موقعك. شغّل الـ GPS واسمح للموقع، أو اكتب العنوان بالتفصيل."); };
+  if (!navigator.geolocation) return failed();
+  $("locate").textContent = "⏳ بنحدد موقعك...";
+  navigator.geolocation.getCurrentPosition(({ coords }) => {
+    spot = "https://maps.google.com/?q=" + coords.latitude.toFixed(6) + "," + coords.longitude.toFixed(6);
+    $("locate").textContent = "✅ موقعك اتضاف";
+  }, failed, { enableHighAccuracy: true, timeout: 20000 });
+};
+const addressHtml = a => esc(a).replace(/https:\/\/maps\.google\.com\/\?q=-?[\d.]+,-?[\d.]+/, u => `<br><a href="${u}" target="_blank" rel="noopener">📍 افتح الموقع على الخريطة</a>`);
 form.delivery.onchange = () => {
   form.address.hidden = !form.delivery.checked;
   form.address.required = form.delivery.checked;
+  $("locate").hidden = !form.delivery.checked;
   showTotals(cartItems());
 };
 // افتكر بيانات العميل على موبايله
@@ -339,7 +357,7 @@ form.onsubmit = async e => {
     customer_name: form.customer_name.value.trim(),
     phone: form.phone.value.trim(),
     delivery: form.delivery.checked,
-    address: form.delivery.checked ? form.address.value.trim() : "",
+    address: form.delivery.checked ? [form.address.value.trim(), spot].filter(Boolean).join(" ") : "",
     items, total: sum(items), status: "جديد"
   };
   let track = self.crypto?.randomUUID?.();
@@ -349,6 +367,7 @@ form.onsubmit = async e => {
   if (fail(error)) return;
   store("abu_info", { customer_name: order.customer_name, phone: order.phone, address: form.address.value.trim() });
   if (track) store("abu_tracks", [track, ...(store("abu_tracks") || [])].slice(0, 5));
+  spot = ""; $("locate").textContent = LOCATE;
   for (const id in cart) delete cart[id];
   const keep = store("abu_info") || order;
   form.reset(); form.delivery.onchange();
@@ -405,7 +424,7 @@ async function loadOrders() {
     return `<div class="card"><b>طلب #${o.id} - ${esc(o.customer_name)}</b>
       <div class="muted">${new Date(o.created_at).toLocaleString("ar-EG")}</div>
       <div>📞 <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a></div>
-      <div>${o.delivery ? "🚚 " + esc(o.address) : "🏪 استلام من المحل"}</div>
+      <div>${o.delivery ? "🚚 " + addressHtml(o.address) : "🏪 استلام من المحل"}</div>
       <ul>${items.map(i => `<li>${esc(i.name)} × ${esc(qtyText(Number(i.qty), i.kg))}</li>`).join("")}</ul>
       <b>${money(o.total)}</b>
       ${Math.abs(real - o.total) > 0.01 ? `<div class="warn">⚠️ راجع السعر: بأسعارك الحالية ${money(real)}</div>` : ""}
@@ -414,7 +433,9 @@ async function loadOrders() {
 }
 
 function showMyProducts() {
-  $("myProducts").innerHTML = products.map(p => `<div class="card">
+  const q = plain($("mySearch").value.trim());
+  const mine = products.filter(p => plain(p.name + " " + p.category).includes(q) && (!$("onlyOut").checked || p.available === false));
+  $("myProducts").innerHTML = mine.map(p => `<div class="card">
     <div class="row">${pic(p)}<span class="info">${esc(p.name)} - ${money(p.price)}${p.by_weight ? " / كيلو" : ""}</span><span class="muted">${p.available !== false ? "متاح" : "خلصان"}</span></div>
     <button class="light" data-photo="${p.id}">📷 صورة</button>
     <button class="light" data-weigh="${p.id}">⚖️ ${p.by_weight ? "خليه بالقطعة" : "بيع بالوزن"}</button>
@@ -422,7 +443,8 @@ function showMyProducts() {
     <button class="light" data-price="${p.id}">تغيير السعر</button>
     <button class="light" data-offer="${p.id}">${onSale(p) ? "إلغاء العرض" : "🔥 عرض"}</button>
     <button class="light" data-toggle="${p.id}">${p.available !== false ? "خلصان" : "متاح"}</button>
-    <button class="red" data-delete="${p.id}">حذف</button></div>`).join("");
+    <button class="light" data-move="${p.id}">📂 القسم: ${esc(p.category)}</button>
+    <button class="red" data-delete="${p.id}">حذف</button></div>`).join("") || '<p class="muted">مفيش أصناف.</p>';
 }
 
 $("owner").addEventListener("change", async e => {
@@ -445,11 +467,15 @@ $("photoPick").onchange = async e => {
 
 $("myProducts").onclick = async e => {
   if (e.target.dataset.photo) { photoFor = e.target.dataset.photo; $("photoPick").click(); return; }
-  const { price, toggle, delete: del, weigh, rename, offer } = e.target.dataset;
-  const p = products.find(x => x.id == (price || toggle || del || weigh || rename || offer));
+  const { price, toggle, delete: del, weigh, rename, offer, move } = e.target.dataset;
+  const p = products.find(x => x.id == (price || toggle || del || weigh || rename || offer || move));
   if (!p) return;
   let result;
-  if (offer) {
+  if (move) {
+    const category = prompt("القسم الجديد", p.category)?.trim();
+    if (!category) return;
+    result = await db.from("products").update({ category }).eq("id", p.id);
+  } else if (offer) {
     if (onSale(p)) result = await db.from("products").update({ price: p.old_price, old_price: null }).eq("id", p.id);
     else {
       const value = prompt("سعر العرض كام؟ (السعر الحالي " + p.price + ")");
@@ -526,7 +552,34 @@ $("tabs").onclick = e => {
     b.classList.toggle("light", b.dataset.tab !== tab);
     $("tab" + b.dataset.tab).hidden = b.dataset.tab !== tab;
   }
+  if (tab === "Report") loadReport();
 };
+$("mySearch").oninput = $("onlyOut").onchange = showMyProducts;
+
+async function loadReport() {
+  $("report").innerHTML = '<p class="muted">جاري الحساب...</p>';
+  const now = new Date(), month = new Date(now.getFullYear(), now.getMonth(), 1), day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const all = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await db.from("orders").select("*").gte("created_at", month.toISOString()).order("id").range(from, from + 999);
+    if (fail(error)) return;
+    all.push(...data);
+    if (data.length < 1000) break;
+  }
+  const good = all.filter(o => o.status !== "ملغي");
+  const box = (title, list) => `<div class="card"><div class="muted">${title}</div><b style="font-size:24px">${money(list.reduce((t, o) => t + Number(o.total), 0))}</b><div>${list.length} طلب</div></div>`;
+  const top = {};
+  for (const o of good) for (const i of Array.isArray(o.items) ? o.items : []) {
+    if (i.id === "delivery") continue;
+    const t = top[i.id] ??= { name: i.name, kg: i.kg, qty: 0, money: 0 };
+    t.qty = round3(t.qty + Number(i.qty)); t.money += Number(i.price) * Number(i.qty);
+  }
+  const best = Object.values(top).sort((a, b) => b.money - a.money).slice(0, 10);
+  $("report").innerHTML = box("النهارده", good.filter(o => new Date(o.created_at) >= day)) + box("الشهر ده", good) +
+    '<h2>🏆 أكتر أصناف جابت فلوس الشهر ده</h2><div class="card">' +
+    (best.map(t => `<div class="row"><span>${esc(t.name)} × ${esc(qtyText(t.qty, t.kg))}</span><b>${money(t.money)}</b></div>`).join("") || "لسه مفيش") +
+    '</div><p class="muted">الإجمالي شامل التوصيل، ومن غير الطلبات الملغية.</p>';
+}
 window.onhashchange = () => { scrollTo(0, 0); route(); };
 $("goCart").onclick = () => { location.hash = "cart"; };
 
