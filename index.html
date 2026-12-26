@@ -103,9 +103,10 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
   <div id="panel" hidden>
     <button id="refresh" class="light">🔄 تحديث</button>
     <button id="logout" class="light">خروج</button>
-    <div id="tabs" style="display:flex;gap:6px;margin:12px 0">
+    <div id="tabs" style="display:flex;flex-wrap:wrap;gap:6px;margin:12px 0">
       <button data-tab="Orders" style="flex:1">📦 الطلبات</button>
       <button data-tab="Items" class="light" style="flex:1">🏷️ الأصناف</button>
+      <button data-tab="Cats" class="light" style="flex:1">🗂️ الأقسام</button>
       <button data-tab="Settings" class="light" style="flex:1">🚚 التوصيل</button>
       <button data-tab="Report" class="light" style="flex:1">📊 التقرير</button>
     </div>
@@ -125,9 +126,6 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
       <label class="muted">صورة الصنف (اختياري)<input name="photo" type="file" accept="image/*"></label>
       <button>إضافة</button>
     </form>
-    <h2>🗂️ الأقسام</h2>
-    <div id="myCats"></div>
-    <input id="catPick" type="file" accept="image/*" hidden>
     <h2>🏷️ الأصناف</h2>
     <input id="mySearch" placeholder="🔍 دور في أصنافك...">
     <label><input id="onlyOut" type="checkbox"> اعرض الخلصان بس</label>
@@ -135,6 +133,11 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <input id="photoPick" type="file" accept="image/*" hidden>
     </div>
     <div id="tabReport" hidden><div id="report"></div></div>
+    <div id="tabCats" hidden>
+    <h2>🗂️ الأقسام</h2>
+    <div id="myCats"></div>
+    <input id="catPick" type="file" accept="image/*" hidden>
+    </div>
     <div id="tabSettings" hidden>
     <h2>🚚 التوصيل</h2>
     <form id="settingsForm" class="card">
