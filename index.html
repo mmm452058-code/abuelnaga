@@ -67,7 +67,6 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
   <div id="products"><p class="muted">جاري التحميل...</p></div>
 
   <p style="text-align:center"><a id="waShop" target="_blank" rel="noopener" hidden>💬 كلّمنا على واتساب</a></p>
-  <footer><a href="#owner">دخول صاحب المحل</a></footer>
 </main>
 
 <main id="checkout" hidden>
@@ -149,7 +148,6 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
   <button data-go="top">🏠<br>الرئيسية</button>
   <button data-go="cart">🧺<br>السلة <b id="count"></b></button>
   <button data-go="search">🔍<br>بحث</button>
-  <button data-go="owner">👤<br>صاحب المحل</button>
 </nav>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -609,6 +607,13 @@ async function loadReport() {
     (best.map(t => `<div class="row"><span>${esc(t.name)} × ${esc(qtyText(t.qty, t.kg))}</span><b>${money(t.money)}</b></div>`).join("") || "لسه مفيش") +
     '</div><p class="muted">الإجمالي شامل التوصيل، ومن غير الطلبات الملغية.</p>';
 }
+// دخول صاحب المحل: 5 ضغطات ورا بعض على اسم المحل
+let taps = 0, tapTimer;
+document.querySelector("header h1").onclick = () => {
+  clearTimeout(tapTimer);
+  tapTimer = setTimeout(() => taps = 0, 1500);
+  if (++taps === 5) { taps = 0; location.hash = "owner"; }
+};
 window.onhashchange = () => { scrollTo(0, 0); route(); };
 $("goCart").onclick = () => { location.hash = "cart"; };
 
