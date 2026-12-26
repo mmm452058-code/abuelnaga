@@ -86,6 +86,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <label><input type="checkbox" name="delivery" checked> التوصيل وانت في مكانك</label>
     <textarea name="address" placeholder="العنوان (الشارع وعلامة مميزة)" required maxlength="220"></textarea>
     <button type="button" id="locate" class="light">📍 ابعت موقعي مع الطلب</button>
+    <textarea name="note" placeholder="ملاحظات (اختياري): الجبنة شرايح، هات فكة..." maxlength="200" rows="2"></textarea>
     <button id="send">إرسال الطلب</button>
   </form>
   <div id="mine" hidden><h2>🚚 طلباتي</h2><div id="myOrders"></div></div>
@@ -365,6 +366,8 @@ form.onsubmit = async e => {
   if (!items.length) return alert("السلة فاضية");
   if (form.delivery.checked && sum(items) < Number(settings.min_order)) return alert("أقل طلب للتوصيل " + money(settings.min_order));
   if (feeNow()) items.push({ id: "delivery", name: "مصاريف التوصيل", price: feeNow(), qty: 1, kg: false });
+  const note = form.elements.note.value.trim();
+  if (note) items.push({ id: "note", name: note, price: 0, qty: 1, kg: false });
   $("send").disabled = true;
   const order = {
     customer_name: form.customer_name.value.trim(),
@@ -441,7 +444,8 @@ async function loadOrders() {
       <div class="muted">${new Date(o.created_at).toLocaleString("ar-EG")}</div>
       <div>📞 <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a></div>
       <div>${o.delivery ? "🚚 " + addressHtml(o.address) : "🏪 استلام من المحل"}</div>
-      <div style="margin:8px 0">${items.map((i, n) => `<label style="display:block;padding:6px 0"><input type="checkbox" data-done="${o.id}:${n}" ${done[o.id + ":" + n] ? "checked" : ""}> ${esc(i.name)} × ${esc(qtyText(Number(i.qty), i.kg))}</label>`).join("")}</div>
+      <div style="margin:8px 0">${items.filter(i => i.id !== "note").map((i, n) => `<label style="display:block;padding:6px 0"><input type="checkbox" data-done="${o.id}:${n}" ${done[o.id + ":" + n] ? "checked" : ""}> ${esc(i.name)} × ${esc(qtyText(Number(i.qty), i.kg))}</label>`).join("")}</div>
+      ${items.filter(i => i.id === "note").map(i => `<div class="warn">📝 ${esc(i.name)}</div>`).join("")}
       <b>${money(o.total)}</b>
       ${Math.abs(real - o.total) > 0.01 ? `<div class="warn">⚠️ راجع السعر: بأسعارك الحالية ${money(real)}</div>` : ""}
       <a href="${esc(wa(o.phone, text))}" target="_blank" rel="noopener">💬 ابعتله على واتساب</a>
@@ -595,7 +599,7 @@ async function loadReport() {
   const box = (title, list) => `<div class="card"><div class="muted">${title}</div><b style="font-size:24px">${money(list.reduce((t, o) => t + Number(o.total), 0))}</b><div>${list.length} طلب</div></div>`;
   const top = {};
   for (const o of good) for (const i of Array.isArray(o.items) ? o.items : []) {
-    if (i.id === "delivery") continue;
+    if (i.id === "delivery" || i.id === "note") continue;
     const t = top[i.id] ??= { name: i.name, kg: i.kg, qty: 0, money: 0 };
     t.qty = round3(t.qty + Number(i.qty)); t.money += Number(i.price) * Number(i.qty);
   }
