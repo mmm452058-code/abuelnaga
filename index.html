@@ -119,6 +119,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <button id="sound" class="light">🔔 شغّل صوت الطلبات</button>
     <h2>📦 الطلبات</h2>
     <label><input id="activeOnly" type="checkbox" checked> اخفي الطلبات اللي اتوصلت أو اتلغت</label>
+    <div id="counts" class="card"></div>
     <div id="orders"></div>
     </div>
     <div id="tabItems" hidden>
@@ -565,6 +566,18 @@ setInterval(() => {
   else if (location.hash !== "#owner") { loadMine(); loadAvailable(); }
 }, 20000);
 
+// عدد طلبات النهارده
+async function showCounts() {
+  const now = new Date(), day = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+  const [all, prep, sent] = await Promise.all(["created_at", "done_at", "delivered_at"].map(col =>
+    db.from("orders").select("id", { count: "exact", head: true }).gte(col, day)));
+  const n = r => r.error ? "—" : r.count ?? 0;
+  $("counts").innerHTML = `<b>النهارده</b>
+    <div class="row"><span>📥 طلبات جت</span><b>${n(all)}</b></div>
+    <div class="row"><span>📋 موظف التجهيز جهز</span><b>${n(prep)}</b></div>
+    <div class="row"><span>🛵 موظف التوصيل وصل</span><b>${n(sent)}</b></div>`;
+}
+
 async function loadOrders() {
   const { data, error } = await db.from("orders").select("*").order("created_at", { ascending: false }).limit(100);
   if (fail(error)) return;
@@ -572,6 +585,7 @@ async function loadOrders() {
   if (lastOrder !== null && newest > lastOrder) beep();
   lastOrder = newest;
   orderAlerts(data);
+  showCounts();
   const snapshot = JSON.stringify(data.map(o => [o.id, o.status, isLate(o)]));
   if (snapshot === shown) return;
   shown = snapshot;
@@ -827,6 +841,7 @@ async function loadReport() {
   if (error) { $("report").innerHTML = '<p class="warn">التقرير محتاج تشغّل ملف stock.sql في Supabase. ' + esc(error.message) + "</p>"; return; }
   const got = await fetchAll(() => db.from("orders").select("*").gte("delivered_at", from.toISOString()).order("id"));
   const gotList = got.data || [];
+  const ready = await db.from("orders").select("id", { count: "exact", head: true }).gte("done_at", from.toISOString());
   const gotTotal = gotList.reduce((t, o) => t + Number(o.total), 0);
   const gotFee = gotList.reduce((t, o) => t + (Array.isArray(o.items) ? o.items : []).filter(i => i.id === "delivery").reduce((x, i) => x + Number(i.price), 0), 0);
   let goods = 0, delivery = 0, cost = 0, profit = 0, unknown = 0;
@@ -848,6 +863,8 @@ async function loadReport() {
     <div class="card">${line("مبيعات الأصناف", goods)}${line("دخل التوصيل", delivery)}${line("إجمالي الداخل", goods + delivery)}<hr>
       ${line("تكلفة البضاعة بالجملة", cost)}${line("ربح الأصناف", profit)}${line("الربح + التوصيل", profit + delivery)}
       ${unknown ? `<div class="warn">فيه مبيعات بـ ${money(unknown)} من غير سعر جملة، مش محسوبة في الربح</div>` : ""}</div>
+    <h2>📋 موظف التجهيز</h2>
+    <div class="card"><div class="row"><span>طلبات جهزها</span><b>${ready.error ? "—" : ready.count ?? 0}</b></div></div>
     <h2>🛵 موظف التوصيل</h2>
     <div class="card">${got.error ? '<div class="warn">شغّل كود التوصيل في Supabase</div>' : `<div class="row"><span>طلبات وصلها</span><b>${gotList.length}</b></div>
       ${line("إجمالي المبلغ", gotTotal)}${line("منها مصاريف التوصيل", gotFee)}`}</div>
