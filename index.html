@@ -174,7 +174,11 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <label><input id="onlyLow" type="checkbox"> اعرض الناقص بس</label>
     <div id="stockList"></div>
     </div>
-    <div id="tabReport" hidden><div id="report"></div></div>
+    <div id="tabReport" hidden><div id="report"></div>
+    <div class="card"><b>🗑️ مسح التجارب</b>
+      <p class="muted">بيمسح الطلبات وفواتيرها من التقرير، والكميات اللي اتخصمت ترجع للمخزن. الأصناف والأسعار مش بتتمسح. المسح مالوش رجوع.</p>
+      <button class="red" data-wipe="old" style="width:100%;margin-bottom:6px">امسح اللي قبل النهارده</button>
+      <button class="red" data-wipe="all" style="width:100%">امسح كل الطلبات والتقارير</button></div></div>
     <div id="tabChat" hidden></div>
     <div id="tabCats" hidden>
     <h2>🗂️ الأقسام</h2>
@@ -655,6 +659,7 @@ async function loadOrders() {
       ${Math.abs(real - o.total) > 0.01 ? `<div class="warn">⚠️ راجع السعر: بأسعارك الحالية ${money(real)}</div>` : ""}
       <a href="${esc(wa(o.phone, text))}" target="_blank" rel="noopener">💬 ابعتله على واتساب</a>
       <button class="light" data-print="${o.id}">🖨️ فاتورة</button>
+      <button class="red" data-del="${o.id}">🗑️ امسح</button>
       ${onWay(o) ? '<div class="warn">📦 تم التجهيز وفي الطريق للتوصيل 🛵</div>' : ""}
       <select data-order="${o.id}">${onWay(o) ? '<option value="" selected disabled>تم التجهيز وفي الطريق للتوصيل</option>' : ""}${statuses.map(s => `<option value="${s}" ${s === o.status && !onWay(o) ? "selected" : ""}>${statusLabel(s, o)}</option>`).join("")}</select></div>`;
   }).join("") || '<p class="muted">لسه مفيش طلبات.</p>';
@@ -1062,6 +1067,28 @@ function billHtml(o) {
     <p><b>الإجمالي: ${money(o.total)}</b></p><p style="text-align:center">شكراً لزيارتكم</p>`;
 }
 function printBill(o) { $("receipt").innerHTML = billHtml(o); window.print(); }
+const WIPE_HELP = "المسح محتاج تشغّل كود المسح في Supabase الأول. ";
+async function afterWipe() { shown = ""; await loadOrders(); loadStock(); if (!$("tabReport").hidden) loadReport(); }
+$("orders").addEventListener("click", async e => {
+  const id = e.target.dataset.del;
+  if (!id || !confirm("تمسح طلب #" + id + " نهائي؟ هيتشال من التقرير والكمية ترجع للمخزن.")) return;
+  const { error } = await db.rpc("delete_order", { p_id: id });
+  if (error) return alert((error.code === "PGRST202" ? WIPE_HELP : "") + error.message);
+  afterWipe();
+});
+$("tabReport").addEventListener("click", async e => {
+  const what = e.target.dataset.wipe;
+  if (!what) return;
+  const label = what === "all" ? "كل الطلبات والتقارير ورسايل الشات" : "كل الطلبات والتقارير اللي قبل النهارده";
+  const typed = prompt("هتمسح " + label + " ومش هترجع تاني.\nللتأكيد اكتب: مسح");
+  if (typed === null) return;
+  if (typed.trim() !== "مسح") return alert("ما اتمسحش حاجة");
+  const now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+  const { data, error } = await db.rpc("wipe_data", { p_before: what === "all" ? null : today });
+  if (error) return alert((error.code === "PGRST202" ? WIPE_HELP : "") + error.message);
+  alert("اتمسح " + data + " طلب ✅");
+  afterWipe();
+});
 $("orders").addEventListener("click", e => {
   const o = ordersNow.find(x => x.id == e.target.dataset.print);
   if (o) printBill(o);
