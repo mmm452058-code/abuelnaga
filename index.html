@@ -103,6 +103,8 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
   <div id="panel" hidden>
     <button id="refresh" class="light">🔄 تحديث</button>
     <button id="logout" class="light">خروج</button>
+    <button id="lateAlert" class="red" style="width:100%;margin-bottom:6px" hidden></button>
+    <button id="doneAlert" style="width:100%;margin-bottom:6px" hidden></button>
     <button id="lowAlert" class="red" style="width:100%" hidden></button>
     <div id="tabs" style="display:flex;flex-wrap:wrap;gap:6px;margin:12px 0">
       <button data-tab="Orders" style="flex:1">📦 الطلبات</button>
@@ -512,6 +514,33 @@ async function loadMine() {
 const statuses = ["جديد", "بيتجهز", "جاهز", "اتسلم", "ملغي"];
 
 let lastOrder = null, shown = "", audio = null;
+const LATE = 30; // دقيقة
+const minutes = o => Math.floor((Date.now() - new Date(o.created_at)) / 60000);
+const isLate = o => !["اتسلم", "ملغي"].includes(o.status) && minutes(o) >= LATE;
+let lateSeen = new Set(), doneSeen = null, doneNow = [];
+function orderAlerts(data) {
+  const late = data.filter(isLate);
+  $("lateAlert").hidden = !late.length;
+  $("lateAlert").textContent = "⏰ طلبات عدى عليها " + LATE + " دقيقة ولسه ماخلصتش: " + late.map(o => "#" + o.id).join("، ");
+
+  // الطلبات اللي الموظف خلصها ولسه ما شفتهاش
+  const seen = store("abu_seen_done") || [];
+  doneNow = data.filter(o => o.done_at && o.status === "اتسلم" && Date.now() - new Date(o.done_at) < 12 * 3600000 && !seen.includes(o.id));
+  $("doneAlert").hidden = !doneNow.length;
+  $("doneAlert").textContent = "✅ الموظف خلص: " + doneNow.map(o => "#" + o.id + " " + o.customer_name).join("، ") + " (دوس للإخفاء)";
+
+  const ids = doneNow.map(o => o.id);
+  if (late.some(o => !lateSeen.has(o.id)) || (doneSeen && ids.some(id => !doneSeen.has(id)))) beep();
+  lateSeen = new Set(late.map(o => o.id)); doneSeen = new Set(ids);
+}
+$("doneAlert").onclick = () => {
+  store("abu_seen_done", [...(store("abu_seen_done") || []), ...doneNow.map(o => o.id)].slice(-200));
+  $("doneAlert").hidden = true;
+};
+// حدّث أول ما ترجع للصفحة
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && location.hash === "#owner" && !$("panel").hidden) { loadOrders(); loadStock(); }
+});
 function beep() {
   navigator.vibrate?.([300, 100, 300]);
   if (!audio) return;
@@ -537,7 +566,8 @@ async function loadOrders() {
   const newest = Math.max(0, ...data.map(o => Number(o.id)));
   if (lastOrder !== null && newest > lastOrder) beep();
   lastOrder = newest;
-  const snapshot = JSON.stringify(data.map(o => [o.id, o.status]));
+  orderAlerts(data);
+  const snapshot = JSON.stringify(data.map(o => [o.id, o.status, isLate(o)]));
   if (snapshot === shown) return;
   shown = snapshot;
   const done = store("abu_done") || {};
@@ -549,9 +579,10 @@ async function loadOrders() {
     const text = `أهلاً ${o.customer_name}، ${messages[o.status] || "بخصوص طلبك"} (طلب #${o.id} - ${money(o.total)}) - سوبر ماركت ابوالنجا`;
     return `<div class="card"><b>طلب #${o.id} - ${esc(o.customer_name)}</b>
       <div class="muted">${new Date(o.created_at).toLocaleString("ar-EG")}</div>
+      ${isLate(o) ? `<div class="warn">⏰ متأخر: بقاله أكتر من ${LATE} دقيقة</div>` : ""}
       <div>📞 <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a></div>
       <div>${o.delivery ? "🚚 " + addressHtml(o.address) : "🏪 استلام من المحل"}</div>
-      <div style="margin:8px 0">${items.filter(i => i.id !== "note").map((i, n) => `<label style="display:block;padding:6px 0"><input type="checkbox" data-done="${o.id}:${n}" ${done[o.id + ":" + n] ? "checked" : ""}> ${esc(i.name)} × ${esc(qtyText(Number(i.qty), i.kg))}</label>`).join("")}</div>
+      <div style="margin:8px 0">${items.filter(i => i.id !== "note" && i.id !== "delivery").map((i, n) => `<label style="display:block;padding:6px 0"><input type="checkbox" data-done="${o.id}:${n}" ${done[o.id + ":" + n] ? "checked" : ""}> ${esc(i.name)} × ${esc(qtyText(Number(i.qty), i.kg))}</label>`).join("")}</div>
       ${items.filter(i => i.id === "note").map(i => `<div class="warn">📝 ${esc(i.name)}</div>`).join("")}
       <b>${money(o.total)}</b>
       ${Math.abs(real - o.total) > 0.01 ? `<div class="warn">⚠️ راجع السعر: بأسعارك الحالية ${money(real)}</div>` : ""}
