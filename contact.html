@@ -87,18 +87,28 @@ async function load() {
   const snap = JSON.stringify(data);
   if (snap === shown) return;
   shown = snap;
-  $("orders").innerHTML = data.map(o => `<div class="card"><b>طلب #${esc(o.id)} - ${esc(o.name)}</b>
-    <div class="muted">${new Date(o.created_at).toLocaleString("ar-EG")} | ${o.status === "اتسلم" ? "<b style=\"color:#14653a\">✅ تم التوصيل</b>" : esc(o.status)}</div>
+  $("orders").innerHTML = data.map(o => o.delivered
+    ? `<div class="card"><a href="tel:${esc(o.phone)}">${esc(o.phone)}</a> <b style="color:#14653a">✅ تم التوصيل</b></div>`
+    : `<div class="card"><b>طلب #${esc(o.id)} - ${esc(o.name)}</b>
+    <div class="muted">${new Date(o.created_at).toLocaleString("ar-EG")} | ${o.status === "اتسلم" ? "📦 جاهز للتوصيل" : esc(o.status)}</div>
     <ul>${o.items.filter(i => i.id !== "note").map(i => `<li>${esc(i.name)} × ${esc(qty(i))}</li>`).join("")}</ul>
     ${o.items.filter(i => i.id === "note").map(i => `<div class="note">📝 ${esc(i.name)}</div>`).join("")}
     <p><b>الإجمالي: ${Number(o.total || 0).toFixed(2)} ج.م</b></p>
     <p>${esc(o.phone)}</p>
     <a class="btn" href="tel:${esc(o.phone)}">📞 اتصال</a>
     <a class="btn" href="${esc(wa(o.phone))}" target="_blank" rel="noopener">💬 واتساب</a>
-    ${o.delivery ? place(o.address) : "<div>🏪 استلام من المحل</div>"}</div>`).join("")
+    ${o.delivery ? place(o.address) : "<div>🏪 استلام من المحل</div>"}
+    ${o.delivery && ["جاهز", "اتسلم"].includes(o.status) ? `<p><button data-done="${esc(o.id)}">✅ تم التوصيل</button></p>` : ""}</div>`).join("")
     || '<p class="muted">مفيش طلبات في آخر 24 ساعة.</p>';
 }
 
+$("orders").onclick = async e => {
+  const id = e.target.dataset.done;
+  if (!id || !confirm("وصلت طلب #" + id + " للزبون؟")) return;
+  const { error } = await db.rpc("contact_delivered", { order_id: id });
+  if (error) return alert(error.message);
+  load();
+};
 $("sound").onclick = () => {
   audio = audio || new (window.AudioContext || window.webkitAudioContext)();
   audio.resume(); beep(); $("sound").textContent = "🔔 الصوت شغال";
