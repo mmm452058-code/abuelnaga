@@ -1,0 +1,19 @@
+{
+ "id": "staff.html",
+ "name": "تجهيز الطلبات",
+ "short_name": "تجهيز الطلبات",
+ "start_url": "./staff.html",
+ "scope": "./staff.html",
+ "display": "standalone",
+ "lang": "ar",
+ "dir": "rtl",
+ "background_color": "#ffffff",
+ "theme_color": "#1d4f91",
+ "icons": [
+  {
+   "src": "staff.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  }
+ ]
+}

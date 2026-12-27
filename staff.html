@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تجهيز الطلبات</title>
+<link rel="manifest" href="staff.json">
+<link rel="icon" href="staff.png">
+<link rel="apple-touch-icon" href="staff.png">
+<meta name="theme-color" content="#1d4f91">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f4f6f9;color:#1c2126}
+header{background:#1d4f91;color:#fff;padding:16px;text-align:center;font-size:20px;font-weight:bold}
+main{max-width:600px;margin:auto;padding:12px}
+.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px #0002}
+input:not([type=checkbox]){width:100%;padding:12px;margin:5px 0;border:1px solid #ccd;border-radius:8px;font:inherit}
+input[type=checkbox]{width:22px;height:22px;vertical-align:middle}
+button{padding:12px 16px;border:0;border-radius:8px;background:#1d4f91;color:#fff;font:inherit}
+button.light{background:#e4ecf7;color:#1d4f91}
+label{display:block;padding:8px 0;font-size:18px}
+.muted{color:#66707a;font-size:14px}
+.note{color:#b3261e;font-weight:bold;margin:6px 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>📋 تجهيز الطلبات</header>
+<main>
+  <form id="login" class="card" hidden>
+    <input name="email" type="email" placeholder="الإيميل" required>
+    <input name="password" type="password" placeholder="كلمة السر" required>
+    <button>دخول</button>
+  </form>
+  <div id="panel" hidden>
+    <button id="sound" class="light">🔔 شغّل صوت الطلبات</button>
+    <button id="logout" class="light">خروج</button>
+    <p id="msg" class="note"></p>
+    <div id="orders"></div>
+  </div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const db = supabase.createClient(
+  "https://ifwskpwsvqcvpsrmnxvy.supabase.co",
+  "sb_publishable_ntWBeJKX2dUMyxqdaeUZoQ_4yvyR5XK",
+  { auth: { storageKey: "abu_staff" } }  // دخول الموظف منفصل عن دخول صاحب المحل
+);
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const qty = i => !i.kg ? String(i.qty) : i.qty < 1 ? Math.round(i.qty * 1000) + " جم" : i.qty + " كجم";
+let done = {}, known = null, audio = null, shown = "";
+try { done = JSON.parse(localStorage.getItem("abu_staff_done")) || {}; } catch (e) {}
+
+function beep() {
+  navigator.vibrate?.([300, 100, 300]);
+  if (!audio) return;
+  [0, 0.35, 0.7].forEach(t => {
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = 880; g.gain.value = 0.4; o.connect(g); g.connect(audio.destination);
+    o.start(audio.currentTime + t); o.stop(audio.currentTime + t + 0.25);
+  });
+}
+
+async function load() {
+  if ($("panel").hidden) return;
+  const { data, error } = await db.rpc("staff_orders");
+  $("msg").textContent = error ? error.message : "";
+  if (error) return;
+  const newest = Math.max(0, ...data.map(o => Number(o.id)));
+  if (known !== null && newest > known) beep();
+  known = Math.max(known ?? 0, newest);
+  const snap = JSON.stringify(data);
+  if (snap === shown) return;
+  shown = snap;
+  // الجاهز ينزل تحت
+  const list = [...data].sort((a, b) => (a.status === "جاهز") - (b.status === "جاهز"));
+  $("orders").innerHTML = list.map(o => `<div class="card"><b>طلب #${esc(o.id)} - ${esc(o.name)}</b>
+    <div class="muted">${new Date(o.created_at).toLocaleString("ar-EG")} | ${o.delivery ? "🚚 توصيل" : "🏪 استلام"} | ${esc(o.status)}</div>
+    ${o.items.filter(i => i.id !== "note").map((i, n) => `<label><input type="checkbox" data-done="${esc(o.id)}:${n}" ${done[o.id + ":" + n] ? "checked" : ""}> ${esc(i.name)} × ${esc(qty(i))}</label>`).join("")}
+    ${o.items.filter(i => i.id === "note").map(i => `<div class="note">📝 ${esc(i.name)}</div>`).join("")}
+    ${o.status === "جديد" ? `<button data-id="${esc(o.id)}" data-status="بيتجهز">ابدأ التجهيز</button>` : ""}
+    ${o.status !== "جاهز" ? `<button data-id="${esc(o.id)}" data-status="جاهز" class="light">✅ الطلب جاهز</button>` : "<b>✅ جاهز</b>"}</div>`).join("")
+    || '<p class="muted">مفيش طلبات دلوقتي.</p>';
+}
+
+$("orders").onchange = e => {
+  const key = e.target.dataset.done;
+  if (!key) return;
+  if (e.target.checked) done[key] = 1; else delete done[key];
+  try { localStorage.setItem("abu_staff_done", JSON.stringify(done)); } catch (e) {}
+};
+$("orders").onclick = async e => {
+  const { id, status } = e.target.dataset;
+  if (!status) return;
+  const { error } = await db.rpc("staff_set_status", { order_id: id, new_status: status });
+  if (error) return alert(error.message);
+  load();
+};
+$("sound").onclick = () => {
+  audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+  audio.resume(); beep(); $("sound").textContent = "🔔 الصوت شغال";
+};
+async function start() {
+  const { data } = await db.auth.getSession();
+  $("login").hidden = !!data.session;
+  $("panel").hidden = !data.session;
+  load();
+}
+$("login").onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  const { error } = await db.auth.signInWithPassword({ email: f.elements.email.value.trim(), password: f.elements.password.value });
+  if (error) return alert("الإيميل أو كلمة السر غلط");
+  f.reset(); start();
+};
+$("logout").onclick = async () => { await db.auth.signOut(); shown = ""; known = null; $("orders").innerHTML = ""; start(); };
+setInterval(load, 15000);
+start();
+</script>
+</body>
+</html>
