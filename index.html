@@ -127,6 +127,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
       <button data-tab="Cats" class="light" style="flex:1">🗂️ الأقسام</button>
       <button data-tab="Settings" class="light" style="flex:1">🚚 التوصيل</button>
       <button data-tab="Report" class="light" style="flex:1">📊 التقرير</button>
+      <button data-tab="Chat" class="light" style="flex:1">💬 الشات</button>
     </div>
     <div id="tabOrders">
     <button id="sound" class="light">🔔 شغّل الإشعارات</button>
@@ -174,6 +175,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <div id="stockList"></div>
     </div>
     <div id="tabReport" hidden><div id="report"></div></div>
+    <div id="tabChat" hidden></div>
     <div id="tabCats" hidden>
     <h2>🗂️ الأقسام</h2>
     <div id="myCats"></div>
@@ -204,6 +206,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="push.js"></script>
+<script src="chat.js"></script>
 <script>
 const db = supabase.createClient(
   "https://ifwskpwsvqcvpsrmnxvy.supabase.co",
@@ -800,6 +803,7 @@ async function route() {
   $("panel").hidden = !data.session;
   if (data.session) {
     pushRegister(db, false).then(on => { if (on) $("sound").textContent = "🔔 الإشعارات شغالة"; }).catch(() => {});
+    chat.load();
     await loadProducts(); loadOrders(); loadStock();
   }
 }
@@ -811,7 +815,7 @@ $("loginForm").onsubmit = async e => {
   });
   if (!fail(error)) { e.target.reset(); route(); }
 };
-$("logout").onclick = async () => { await pushRemove(db); await db.auth.signOut(); $("orders").innerHTML = ""; route(); };
+$("logout").onclick = async () => { await pushRemove(db); await db.auth.signOut(); chat.reset(); $("orders").innerHTML = ""; route(); };
 $("refresh").onclick = async () => { await loadProducts(); loadOrders(); loadStock(); };
 $("tabs").onclick = e => {
   const tab = e.target.dataset.tab;
@@ -821,7 +825,14 @@ $("tabs").onclick = e => {
     $("tab" + b.dataset.tab).hidden = b.dataset.tab !== tab;
   }
   if (tab === "Report") loadReport();
+  if (tab === "Chat") { chat.load(); chat.bottom(); }
 };
+const chat = makeChat(db, $("tabChat"), {
+  active: () => location.hash === "#owner" && !$("panel").hidden,
+  isOpen: () => !$("tabChat").hidden,
+  badge: n => $("tabs").querySelector('[data-tab="Chat"]').textContent = "💬 الشات" + (n ? " (" + n + " 🔴)" : ""),
+  ring: () => beep()
+});
 $("mySearch").oninput = $("onlyOut").onchange = showMyProducts;
 
 async function fetchAll(query) {
