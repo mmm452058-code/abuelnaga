@@ -289,7 +289,6 @@ function showProducts() {
       ${p.by_weight ? `<b>اختار الوزن:</b><div class="weights">${weights.map(([w, label]) => `<button type="button" data-weight="${p.id}" data-w="${w}" class="${w === weightOf(p.id) ? "on" : ""}">${label}</button>`).join("")}</div>
       <input data-grams="${p.id}" inputmode="numeric" placeholder="أو اكتب بالجرام" value="${picked[p.id] ? Math.round(picked[p.id] * 1000) : ""}">
       <div class="price" id="line${p.id}">${weightLine(p)}</div>` : ""}
-      ${avail[p.id] !== undefined && !soldOut(p) ? `<div class="muted">المتوفر: ${qtyText(Number(avail[p.id]), p.by_weight)}</div>` : ""}
       <button data-add="${p.id}" ${soldOut(p) ? "disabled" : ""}>${soldOut(p) ? "خلصان" : cart[p.id] ? "في السلة: " + qtyText(cart[p.id], p.by_weight) + " +" : "أضف للسلة"}</button></div>`).join("") + "</div>"
     : '<p class="muted">مفيش أصناف.</p>';
 }
