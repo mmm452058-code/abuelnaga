@@ -50,6 +50,7 @@ const db = supabase.createClient(
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const qty = i => !i.kg ? String(i.qty) : i.qty < 1 ? Math.round(i.qty * 1000) + " جم" : i.qty + " كجم";
+const money = n => Number(n || 0).toFixed(2) + " ج.م";
 let known = null, audio = null, shown = "";
 // رقم مصري بصيغة واتساب
 const wa = phone => {
@@ -87,8 +88,11 @@ async function load() {
   const snap = JSON.stringify(data);
   if (snap === shown) return;
   shown = snap;
-  $("orders").innerHTML = data.map(o => o.delivered
-    ? `<div class="card"><a href="tel:${esc(o.phone)}">${esc(o.phone)}</a> <b style="color:#14653a">✅ تم التوصيل</b></div>`
+  const got = data.filter(o => o.delivered), add = k => got.reduce((t, o) => t + Number(o[k] || 0), 0);
+  $("orders").innerHTML = `<div class="card"><b>وصلت النهارده: ${got.length} طلب</b>
+    <div>إجمالي الطلبات اللي وصلتها: <b>${money(add("total"))}</b></div>
+    <div>منها مصاريف التوصيل: <b>${money(add("fee"))}</b></div></div>` + data.map(o => o.delivered
+    ? `<div class="card"><b>طلب توصيل #${esc(o.id)}</b> - ${money(o.total)} <b style="color:#14653a">✅ تم التوصيل</b></div>`
     : `<div class="card"><b>طلب #${esc(o.id)} - ${esc(o.name)}</b>
     <div class="muted">${new Date(o.created_at).toLocaleString("ar-EG")} | ${o.status === "اتسلم" ? "📦 جاهز للتوصيل" : esc(o.status)}</div>
     <ul>${o.items.filter(i => i.id !== "note").map(i => `<li>${esc(i.name)} × ${esc(qty(i))}</li>`).join("")}</ul>
