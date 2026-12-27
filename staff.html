@@ -89,6 +89,10 @@ $("orders").onchange = e => {
   if (!key) return;
   if (e.target.checked) done[key] = 1; else delete done[key];
   try { localStorage.setItem("abu_staff_done", JSON.stringify(done)); } catch (e) {}
+  // علامة الصح تظهر كمان في الإدارة
+  const [order_id, n] = key.split(":");
+  db.rpc("staff_check", { order_id, item: Number(n), checked: e.target.checked })
+    .then(({ error }) => { $("msg").textContent = error ? "العلامة ماوصلتش للإدارة، اتأكد من النت" : ""; });
 };
 $("orders").onclick = async e => {
   const { id, status } = e.target.dataset;

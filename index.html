@@ -117,6 +117,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <button id="logout" class="light">خروج</button>
     <button id="lateAlert" class="red" style="width:100%;margin-bottom:6px" hidden></button>
     <button id="doneAlert" style="width:100%;margin-bottom:6px" hidden></button>
+    <button id="sentAlert" style="width:100%;margin-bottom:6px" hidden></button>
     <button id="lowAlert" class="red" style="width:100%" hidden></button>
     <div id="tabs" style="display:flex;flex-wrap:wrap;gap:6px;margin:12px 0">
       <button data-tab="Orders" style="flex:1">📦 الطلبات</button>
@@ -550,23 +551,36 @@ const statuses = ["جديد", "بيتجهز", "جاهز", "اتسلم", "ملغ�
 let lastOrder = null, shown = "", audio = null;
 const LATE = 30; // دقيقة
 const minutes = o => Math.floor((Date.now() - new Date(o.created_at)) / 60000);
-const isLate = o => !["اتسلم", "ملغي"].includes(o.status) && minutes(o) >= LATE;
-let lateSeen = new Set(), doneSeen = null, doneNow = [];
+// الموظف خلص الطلب ولسه موظف التوصيل ماأكدش
+const onWay = o => !!(o.delivery && o.status === "اتسلم" && o.done_at && !o.delivered_at);
+const isOpen = o => !["اتسلم", "ملغي"].includes(o.status) || (onWay(o) && minutes(o) < 24 * 60);
+const isLate = o => isOpen(o) && minutes(o) >= LATE;
+const statusLabel = (s, o) => s !== "اتسلم" ? s : o.delivery ? "تم التوصيل" : o.done_at ? "تم التجهيز" : "تم التسليم";
+const fresh = t => t && Date.now() - new Date(t) < 12 * 3600000;
+let lateSeen = new Set(), doneSeen = null, doneNow = [], sentNow = [];
 function orderAlerts(data) {
   const late = data.filter(isLate);
   $("lateAlert").hidden = !late.length;
-  $("lateAlert").textContent = "⏰ طلبات عدى عليها " + LATE + " دقيقة ولسه ماخلصتش: " + late.map(o => "#" + o.id).join("، ");
+  $("lateAlert").textContent = "⏰ طلبات عدى عليها " + LATE + " دقيقة ولسه ماكملتش: " + late.map(o => "#" + o.id).join("، ");
 
   // الطلبات اللي الموظف خلصها ولسه ما شفتهاش
   const seen = store("abu_seen_done") || [];
-  doneNow = data.filter(o => o.done_at && o.status === "اتسلم" && Date.now() - new Date(o.done_at) < 12 * 3600000 && !seen.includes(o.id));
+  doneNow = data.filter(o => o.status === "اتسلم" && !o.delivered_at && fresh(o.done_at) && !seen.includes(o.id));
+  const seenSent = store("abu_seen_sent") || [];
+  sentNow = data.filter(o => o.delivery && o.status === "اتسلم" && fresh(o.delivered_at) && !seenSent.includes(o.id));
+  $("sentAlert").hidden = !sentNow.length;
+  $("sentAlert").textContent = "🛵 تم التوصيل: " + sentNow.map(o => "#" + o.id + " " + o.customer_name).join("، ") + " (دوس للإخفاء)";
   $("doneAlert").hidden = !doneNow.length;
-  $("doneAlert").textContent = "✅ الموظف خلص: " + doneNow.map(o => "#" + o.id + " " + o.customer_name).join("، ") + " (دوس للإخفاء)";
+  $("doneAlert").textContent = "📋 تم التجهيز: " + doneNow.map(o => "#" + o.id + " " + o.customer_name + (o.delivery ? " (في الطريق للتوصيل)" : "")).join("، ") + " (دوس للإخفاء)";
 
-  const ids = doneNow.map(o => o.id);
+  const ids = [...doneNow.map(o => "d" + o.id), ...sentNow.map(o => "s" + o.id)];
   if (late.some(o => !lateSeen.has(o.id)) || (doneSeen && ids.some(id => !doneSeen.has(id)))) beep();
   lateSeen = new Set(late.map(o => o.id)); doneSeen = new Set(ids);
 }
+$("sentAlert").onclick = () => {
+  store("abu_seen_sent", [...(store("abu_seen_sent") || []), ...sentNow.map(o => o.id)].slice(-200));
+  $("sentAlert").hidden = true;
+};
 $("doneAlert").onclick = () => {
   store("abu_seen_done", [...(store("abu_seen_done") || []), ...doneNow.map(o => o.id)].slice(-200));
   $("doneAlert").hidden = true;
@@ -615,28 +629,29 @@ async function loadOrders() {
   orderAlerts(data);
   ordersNow = data;
   showCounts();
-  const snapshot = JSON.stringify(data.map(o => [o.id, o.status, isLate(o)]));
+  const snapshot = JSON.stringify(data.map(o => [o.id, o.status, isLate(o), o.done_at, o.delivered_at, o.prepared]));
   if (snapshot === shown) return;
   shown = snapshot;
   const done = store("abu_done") || {};
-  const visible = data.filter(o => !$("activeOnly").checked || !["اتسلم", "ملغي"].includes(o.status));
+  const visible = data.filter(o => !$("activeOnly").checked || isOpen(o));
   $("orders").innerHTML = visible.map(o => {
     const items = Array.isArray(o.items) ? o.items : [];
     // مقارنة إجمالي الطلب بأسعارك الحالية
     const real = sum(items.map(i => ({ price: Number(products.find(p => p.id == i.id)?.price ?? i.price), qty: Number(i.qty) })));
-    const text = `أهلاً ${o.customer_name}، ${messages[o.status] || "بخصوص طلبك"} (طلب #${o.id} - ${money(o.total)}) - سوبر ماركت ابوالنجا`;
+    const text = `أهلاً ${o.customer_name}، ${(onWay(o) ? "طلبك في الطريق ليك" : messages[o.status]) || "بخصوص طلبك"} (طلب #${o.id} - ${money(o.total)}) - سوبر ماركت ابوالنجا`;
     return `<div class="card"><b>طلب #${o.id} - ${esc(o.customer_name)}</b>
       <div class="muted">${new Date(o.created_at).toLocaleString("ar-EG")}</div>
       ${isLate(o) ? `<div class="warn">⏰ متأخر: بقاله أكتر من ${LATE} دقيقة</div>` : ""}
       <div>📞 <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a></div>
       <div>${o.delivery ? "🚚 " + addressHtml(o.address) : "🏪 استلام من المحل"}</div>
-      <div style="margin:8px 0">${items.filter(i => i.id !== "note" && i.id !== "delivery").map((i, n) => `<label style="display:block;padding:6px 0"><input type="checkbox" data-done="${o.id}:${n}" ${done[o.id + ":" + n] ? "checked" : ""}> ${esc(i.name)} × ${esc(qtyText(Number(i.qty), i.kg))}</label>`).join("")}</div>
+      <div style="margin:8px 0">${items.filter(i => i.id !== "note" && i.id !== "delivery").map((i, n) => `<label style="display:block;padding:6px 0"><input type="checkbox" data-done="${o.id}:${n}" ${o.done_at || o.prepared?.[n] || done[o.id + ":" + n] ? "checked" : ""}> ${esc(i.name)} × ${esc(qtyText(Number(i.qty), i.kg))}</label>`).join("")}</div>
       ${items.filter(i => i.id === "note").map(i => `<div class="warn">📝 ${esc(i.name)}</div>`).join("")}
       <b>${money(o.total)}</b>
       ${Math.abs(real - o.total) > 0.01 ? `<div class="warn">⚠️ راجع السعر: بأسعارك الحالية ${money(real)}</div>` : ""}
       <a href="${esc(wa(o.phone, text))}" target="_blank" rel="noopener">💬 ابعتله على واتساب</a>
       <button class="light" data-print="${o.id}">🖨️ فاتورة</button>
-      <select data-order="${o.id}">${statuses.map(s => `<option value="${s}" ${s === o.status ? "selected" : ""}>${s === "اتسلم" ? "تم التوصيل" : s}</option>`).join("")}</select></div>`;
+      ${onWay(o) ? '<div class="warn">📦 تم التجهيز وفي الطريق للتوصيل 🛵</div>' : ""}
+      <select data-order="${o.id}">${onWay(o) ? '<option value="" selected disabled>تم التجهيز وفي الطريق للتوصيل</option>' : ""}${statuses.map(s => `<option value="${s}" ${s === o.status && !onWay(o) ? "selected" : ""}>${statusLabel(s, o)}</option>`).join("")}</select></div>`;
   }).join("") || '<p class="muted">لسه مفيش طلبات.</p>';
 }
 
@@ -667,7 +682,13 @@ $("owner").addEventListener("change", async e => {
   if (e.target.id === "activeOnly") { shown = ""; loadOrders(); return; }
   const id = e.target.dataset.order;
   if (!id) return;
-  const { error } = await db.from("orders").update({ status: e.target.value }).eq("id", id);
+  const o = ordersNow.find(x => x.id == id), status = e.target.value, patch = { status };
+  // لو صاحب المحل هو اللي علم "تم التوصيل" بنفسه
+  if (status === "اتسلم" && o?.delivery && o.done_at && !o.delivered_at) {
+    patch.delivered_at = new Date().toISOString();
+    store("abu_seen_sent", [...(store("abu_seen_sent") || []), o.id].slice(-200));
+  } else if (status !== "اتسلم" && o?.delivered_at) patch.delivered_at = null;
+  const { error } = await db.from("orders").update(patch).eq("id", id);
   if (!fail(error)) { loadOrders(); loadStock(); }
 });
 
