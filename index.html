@@ -103,9 +103,11 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
   <div id="panel" hidden>
     <button id="refresh" class="light">🔄 تحديث</button>
     <button id="logout" class="light">خروج</button>
+    <button id="lowAlert" class="red" style="width:100%" hidden></button>
     <div id="tabs" style="display:flex;flex-wrap:wrap;gap:6px;margin:12px 0">
       <button data-tab="Orders" style="flex:1">📦 الطلبات</button>
       <button data-tab="Items" class="light" style="flex:1">🏷️ الأصناف</button>
+      <button data-tab="Stock" class="light" style="flex:1">🏬 المخزن</button>
       <button data-tab="Cats" class="light" style="flex:1">🗂️ الأقسام</button>
       <button data-tab="Settings" class="light" style="flex:1">🚚 التوصيل</button>
       <button data-tab="Report" class="light" style="flex:1">📊 التقرير</button>
@@ -122,6 +124,9 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
       <input name="name" placeholder="اسم الصنف" required>
       <input name="price" type="number" step="0.01" min="0" placeholder="السعر" required>
       <input name="category" placeholder="القسم (بقالة، ألبان...)" required>
+      <input name="cost" inputmode="decimal" placeholder="سعر الجملة (اختياري)">
+      <input name="stock" inputmode="decimal" placeholder="الكمية في المخزن (اختياري)">
+      <input name="low" inputmode="decimal" placeholder="نبهني لما توصل لـ (اختياري)">
       <label><input name="by_weight" type="checkbox"> بيتباع بالوزن (السعر للكيلو)</label>
       <label class="muted">صورة الصنف (اختياري)<input name="photo" type="file" accept="image/*"></label>
       <button>إضافة</button>
@@ -131,6 +136,12 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <label><input id="onlyOut" type="checkbox"> اعرض الخلصان بس</label>
     <div id="myProducts"></div>
     <input id="photoPick" type="file" accept="image/*" hidden>
+    </div>
+    <div id="tabStock" hidden>
+    <div id="stockSum" class="card"></div>
+    <input id="stockSearch" placeholder="🔍 دور في المخزن...">
+    <label><input id="onlyLow" type="checkbox"> اعرض الناقص بس</label>
+    <div id="stockList"></div>
     </div>
     <div id="tabReport" hidden><div id="report"></div></div>
     <div id="tabCats" hidden>
@@ -489,7 +500,7 @@ $("sound").onclick = () => {
   audio.resume(); beep(); $("sound").textContent = "🔔 الصوت شغال";
 };
 setInterval(() => {
-  if (location.hash === "#owner" && !$("panel").hidden) loadOrders();
+  if (location.hash === "#owner" && !$("panel").hidden) { loadOrders(); loadStock(); }
   else if (location.hash !== "#owner") loadMine();
 }, 20000);
 
@@ -549,7 +560,7 @@ $("owner").addEventListener("change", async e => {
   const id = e.target.dataset.order;
   if (!id) return;
   const { error } = await db.from("orders").update({ status: e.target.value }).eq("id", id);
-  if (!fail(error)) loadOrders();
+  if (!fail(error)) { loadOrders(); loadStock(); }
 });
 
 let photoFor = null;
@@ -616,8 +627,17 @@ $("productForm").onsubmit = async e => {
     row.image_url = await uploadPhoto(file);
     if (!row.image_url) return;
   }
-  const { error } = await db.from("products").insert(row);
-  if (!fail(error)) { f.reset(); loadProducts(); }
+  const extra = {};
+  for (const k of ["cost", "stock", "low"]) {
+    const v = f.elements[k].value.trim();
+    if (!v) continue;
+    if (!(num(v) >= 0)) return alert("اكتب أرقام صحيحة في الجملة والكمية");
+    extra[k] = num(v);
+  }
+  const { data, error } = await db.from("products").insert(row).select();
+  if (fail(error)) return;
+  if (Object.keys(extra).length) fail((await db.from("inventory").upsert({ product_id: String(data[0].id), ...extra })).error);
+  f.reset(); await loadProducts(); loadStock();
 };
 
 async function route() {
@@ -633,7 +653,7 @@ async function route() {
   const { data } = await db.auth.getSession();
   $("loginForm").hidden = !!data.session;
   $("panel").hidden = !data.session;
-  if (data.session) { await loadProducts(); loadOrders(); }
+  if (data.session) { await loadProducts(); loadOrders(); loadStock(); }
 }
 
 $("loginForm").onsubmit = async e => {
@@ -644,7 +664,7 @@ $("loginForm").onsubmit = async e => {
   if (!fail(error)) { e.target.reset(); route(); }
 };
 $("logout").onclick = async () => { await db.auth.signOut(); $("orders").innerHTML = ""; route(); };
-$("refresh").onclick = async () => { await loadProducts(); loadOrders(); };
+$("refresh").onclick = async () => { await loadProducts(); loadOrders(); loadStock(); };
 $("tabs").onclick = e => {
   const tab = e.target.dataset.tab;
   if (!tab) return;
@@ -656,30 +676,119 @@ $("tabs").onclick = e => {
 };
 $("mySearch").oninput = $("onlyOut").onchange = showMyProducts;
 
-async function loadReport() {
-  $("report").innerHTML = '<p class="muted">جاري الحساب...</p>';
-  const now = new Date(), month = new Date(now.getFullYear(), now.getMonth(), 1), day = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+async function fetchAll(query) {
   const all = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await db.from("orders").select("*").gte("created_at", month.toISOString()).order("id").range(from, from + 999);
-    if (fail(error)) return;
+    const { data, error } = await query().range(from, from + 999);
+    if (error) return { error };
     all.push(...data);
-    if (data.length < 1000) break;
+    if (data.length < 1000) return { data: all };
   }
-  const good = all.filter(o => o.status !== "ملغي");
-  const box = (title, list) => `<div class="card"><div class="muted">${title}</div><b style="font-size:24px">${money(list.reduce((t, o) => t + Number(o.total), 0))}</b><div>${list.length} طلب</div></div>`;
-  const top = {};
-  for (const o of good) for (const i of Array.isArray(o.items) ? o.items : []) {
-    if (i.id === "delivery" || i.id === "note") continue;
-    const t = top[i.id] ??= { name: i.name, kg: i.kg, qty: 0, money: 0 };
-    t.qty = round3(t.qty + Number(i.qty)); t.money += Number(i.price) * Number(i.qty);
-  }
-  const best = Object.values(top).sort((a, b) => b.money - a.money).slice(0, 10);
-  $("report").innerHTML = box("النهارده", good.filter(o => new Date(o.created_at) >= day)) + box("الشهر ده", good) +
-    '<h2>🏆 أكتر أصناف جابت فلوس الشهر ده</h2><div class="card">' +
-    (best.map(t => `<div class="row"><span>${esc(t.name)} × ${esc(qtyText(t.qty, t.kg))}</span><b>${money(t.money)}</b></div>`).join("") || "لسه مفيش") +
-    '</div><p class="muted">الإجمالي شامل التوصيل، ومن غير الطلبات الملغية.</p>';
 }
+
+/* المخزن */
+let inventory = {}, warned = null;
+const isLow = v => !!v && Number(v.low) > 0 && Number(v.stock) <= Number(v.low);
+const amount = (q, p) => round3(Number(q)) + (p.by_weight ? " كجم" : " قطعة");
+
+async function loadStock() {
+  const { data, error } = await fetchAll(() => db.from("inventory").select("*").order("product_id"));
+  if (error) { $("stockList").innerHTML = '<p class="warn">المخزن محتاج تشغّل ملف stock.sql في Supabase. ' + esc(error.message) + "</p>"; return false; }
+  inventory = Object.fromEntries(data.map(v => [v.product_id, v]));
+  showStock();
+  return true;
+}
+
+function showStock() {
+  const low = products.filter(p => isLow(inventory[p.id]));
+  $("lowAlert").hidden = !low.length;
+  $("lowAlert").textContent = "⚠️ " + low.length + " صنف قرب يخلص: " + low.slice(0, 3).map(p => p.name).join("، ") + (low.length > 3 ? "..." : "");
+  if (warned && low.some(p => !warned.has(p.id))) beep();
+  warned = new Set(low.map(p => p.id));
+
+  let atCost = 0, atSale = 0;
+  for (const p of products) {
+    const v = inventory[p.id];
+    if (!v || !(v.stock > 0) || !(v.cost > 0)) continue;
+    atCost += v.stock * v.cost; atSale += v.stock * p.price;
+  }
+  $("stockSum").innerHTML = `<div>بضاعة المخزن بالجملة: <b>${money(atCost)}</b></div><div>لو اتباعت كلها: <b>${money(atSale)}</b></div>
+    <div>الربح المتوقع: <b class="price">${money(atSale - atCost)}</b></div><div class="muted">للأصناف اللي ليها كمية وسعر جملة</div>`;
+
+  const q = plain($("stockSearch").value.trim());
+  const list = products.filter(p => plain(p.name).includes(q) && (!$("onlyLow").checked || isLow(inventory[p.id])));
+  $("stockList").innerHTML = list.map(p => {
+    const v = inventory[p.id] || { stock: 0, cost: 0, low: 0 };
+    const profit = v.cost > 0 ? Number(p.price) - v.cost : null;
+    return `<div class="card"><b>${esc(p.name)}</b> ${isLow(inventory[p.id]) ? '<span class="sale">قرب يخلص</span>' : ""}
+      <div>في المخزن: <b>${inventory[p.id] ? amount(v.stock, p) : "لسه متسجلش"}</b></div>
+      <div class="muted">جملة: ${v.cost > 0 ? money(v.cost) : "—"} | بيع: ${money(p.price)} | ربح ${p.by_weight ? "الكيلو" : "القطعة"}: ${profit === null ? "—" : money(profit)}</div>
+      <div class="muted">التنبيه عند: ${v.low > 0 ? amount(v.low, p) : "مش متحدد"}</div>
+      <button class="light" data-stock="add" data-id="${p.id}">➕ بضاعة جديدة</button>
+      <button class="light" data-stock="stock" data-id="${p.id}">✏️ الكمية</button>
+      <button class="light" data-stock="cost" data-id="${p.id}">سعر الجملة</button>
+      <button class="light" data-stock="low" data-id="${p.id}">🔔 حد التنبيه</button></div>`;
+  }).join("") || '<p class="muted">مفيش أصناف.</p>';
+}
+
+$("stockList").onclick = async e => {
+  const { stock: what, id } = e.target.dataset;
+  const p = products.find(x => x.id == id);
+  if (!what || !p) return;
+  const unit = p.by_weight ? "بالكيلو" : "بالقطعة";
+  const ask = { add: `الكمية الجديدة اللي دخلت المخزن (${unit})`, stock: `الكمية الموجودة في المخزن دلوقتي (${unit})`,
+    cost: `سعر الجملة ${p.by_weight ? "للكيلو" : "للقطعة"}`, low: `نبهني لما الكمية توصل لـ (${unit})` }[what];
+  const value = prompt(ask + " - " + p.name);
+  if (value === null || !value.trim()) return;
+  if (!(num(value) >= 0)) return alert("اكتب رقم صحيح");
+  if (!(await loadStock())) return;
+  const row = { product_id: String(p.id) };
+  if (what === "add") row.stock = round3(Number(inventory[p.id]?.stock || 0) + num(value));
+  else row[what] = num(value);
+  if (!fail((await db.from("inventory").upsert(row)).error)) loadStock();
+};
+$("stockSearch").oninput = $("onlyLow").onchange = showStock;
+$("lowAlert").onclick = () => {
+  $("onlyLow").checked = true; showStock();
+  $("tabs").querySelector('[data-tab="Stock"]').click();
+};
+
+/* التقرير: من الطلبات اللي اتسلمت */
+let period = "day";
+async function loadReport() {
+  $("report").innerHTML = '<p class="muted">جاري الحساب...</p>';
+  const now = new Date();
+  const from = period === "day" ? new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    : period === "month" ? new Date(now.getFullYear(), now.getMonth(), 1) : new Date(0);
+  const { data, error } = await fetchAll(() => db.from("sales").select("*").gte("sold_at", from.toISOString()).order("id"));
+  if (error) { $("report").innerHTML = '<p class="warn">التقرير محتاج تشغّل ملف stock.sql في Supabase. ' + esc(error.message) + "</p>"; return; }
+  let goods = 0, delivery = 0, cost = 0, profit = 0, unknown = 0;
+  const per = {};
+  for (const r of data) {
+    const value = r.price * r.qty;
+    if (r.product_id === "delivery") { delivery += value; continue; }
+    goods += value;
+    const t = per[r.product_id] ??= { name: r.name, kg: r.kg, qty: 0, money: 0, cost: 0, profit: 0, unknown: false };
+    t.qty = round3(t.qty + Number(r.qty)); t.money += value;
+    if (r.cost === null) { t.unknown = true; unknown += value; continue; }
+    t.cost += r.cost * r.qty; t.profit += value - r.cost * r.qty;
+    cost += r.cost * r.qty; profit += value - r.cost * r.qty;
+  }
+  const line = (label, v) => `<div class="row" style="padding:4px 0"><span>${label}</span><b>${money(v)}</b></div>`;
+  const rows = Object.values(per).sort((a, b) => b.profit - a.profit);
+  $("report").innerHTML = `<div style="display:flex;gap:6px;margin-bottom:8px">${[["day", "النهارده"], ["month", "الشهر ده"], ["all", "الكل"]]
+      .map(([k, t]) => `<button data-period="${k}" class="${k === period ? "" : "light"}" style="flex:1">${t}</button>`).join("")}</div>
+    <div class="card">${line("مبيعات الأصناف", goods)}${line("دخل التوصيل", delivery)}${line("إجمالي الداخل", goods + delivery)}<hr>
+      ${line("تكلفة البضاعة بالجملة", cost)}${line("ربح الأصناف", profit)}${line("الربح + التوصيل", profit + delivery)}
+      ${unknown ? `<div class="warn">فيه مبيعات بـ ${money(unknown)} من غير سعر جملة، مش محسوبة في الربح</div>` : ""}</div>
+    <h2>ربح كل صنف</h2>` +
+    (rows.map(t => `<div class="card"><b>${esc(t.name)}</b><div class="muted">اتباع: ${esc(qtyText(t.qty, t.kg))} بـ ${money(t.money)}</div>
+      <div>الربح: <b class="price">${t.unknown && !t.cost ? "حدد سعر الجملة" : money(t.profit)}</b></div></div>`).join("") || '<p class="muted">لسه مفيش طلبات اتسلمت.</p>') +
+    '<p class="muted">بيتحسب من الطلبات اللي حالتها "اتسلم".</p>';
+}
+$("report").onclick = e => {
+  if (e.target.dataset.period) { period = e.target.dataset.period; loadReport(); }
+};
 window.onhashchange = () => { scrollTo(0, 0); route(); };
 $("goCart").onclick = () => { location.hash = "cart"; };
 
