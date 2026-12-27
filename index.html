@@ -86,7 +86,8 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <input name="phone" type="tel" placeholder="رقم الموبايل" required maxlength="20">
     <label><input type="checkbox" name="delivery" checked> التوصيل وانت في مكانك</label>
     <textarea name="address" placeholder="العنوان (الشارع وعلامة مميزة)" required maxlength="220"></textarea>
-    <button type="button" id="locate" class="light">📍 ابعت موقعي مع الطلب</button>
+    <button type="button" id="locate" class="light">📍 حدد موقعي (عشان نوصلك صح)</button>
+    <a id="checkSpot" target="_blank" rel="noopener" hidden>🗺️ اتأكد إن المكان على الخريطة صح</a>
     <textarea name="note" placeholder="ملاحظات (اختياري): الجبنة شرايح، هات فكة..." maxlength="200" rows="2"></textarea>
     <button id="send">إرسال الطلب</button>
   </form>
@@ -426,7 +427,7 @@ $("products").addEventListener("click", e => {
 });
 
 const form = $("orderForm");
-const LOCATE = "📍 ابعت موقعي مع الطلب";
+const LOCATE = "📍 حدد موقعي (عشان نوصلك صح)";
 let spot = "";
 $("locate").onclick = () => {
   const failed = () => { $("locate").textContent = LOCATE; alert("مقدرناش نحدد موقعك. شغّل الـ GPS واسمح للموقع، أو اكتب العنوان بالتفصيل."); };
@@ -435,6 +436,8 @@ $("locate").onclick = () => {
   navigator.geolocation.getCurrentPosition(({ coords }) => {
     spot = "https://maps.google.com/?q=" + coords.latitude.toFixed(6) + "," + coords.longitude.toFixed(6);
     $("locate").textContent = "✅ موقعك اتضاف";
+    $("checkSpot").href = spot; $("checkSpot").hidden = false;
+    if (coords.accuracy > 100) alert("الموقع مش دقيق. شغّل الـ GPS ودوس على الزرار تاني وانت في مكان مفتوح.");
   }, failed, { enableHighAccuracy: true, timeout: 20000 });
 };
 const addressHtml = a => esc(a).replace(/https:\/\/maps\.google\.com\/\?q=-?[\d.]+,-?[\d.]+/, u => `<br><a href="${u}" target="_blank" rel="noopener">📍 افتح الموقع على الخريطة</a>`);
@@ -442,6 +445,7 @@ form.delivery.onchange = () => {
   form.address.hidden = !form.delivery.checked;
   form.address.required = form.delivery.checked;
   $("locate").hidden = !form.delivery.checked;
+  $("checkSpot").hidden = !form.delivery.checked || !spot;
   showTotals(cartItems());
 };
 // افتكر بيانات العميل على موبايله
@@ -456,6 +460,7 @@ form.onsubmit = async e => {
   if (feeNow()) items.push({ id: "delivery", name: "مصاريف التوصيل", price: feeNow(), qty: 1, kg: false });
   const note = form.elements.note.value.trim();
   if (note) items.push({ id: "note", name: note, price: 0, qty: 1, kg: false });
+  if (form.delivery.checked && !spot && !confirm("لسه ماحددتش موقعك على الخريطة. تبعت الطلب من غيره؟")) return;
   $("send").disabled = true;
   if (!(await loadAvailable())) { $("send").disabled = false; return; }
   const order = {
@@ -474,7 +479,7 @@ form.onsubmit = async e => {
   showReorder();
   store("abu_info", { customer_name: order.customer_name, phone: order.phone, address: form.address.value.trim() });
   if (track) store("abu_tracks", [track, ...(store("abu_tracks") || [])].slice(0, 5));
-  spot = ""; $("locate").textContent = LOCATE;
+  spot = ""; $("locate").textContent = LOCATE; $("checkSpot").hidden = true;
   for (const id in cart) delete cart[id];
   const keep = store("abu_info") || order;
   form.reset(); form.delivery.onchange();

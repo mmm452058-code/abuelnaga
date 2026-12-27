@@ -57,12 +57,13 @@ const wa = phone => {
   if (n.startsWith("0")) n = "2" + n;
   return "https://wa.me/" + n;
 };
-// لو الزبون بعت موقعه نفتحه، ولو لأ ندور على العنوان المكتوب
+// الخريطة للموقع اللي الزبون حدده بس، من غير تخمين من العنوان
 function place(address) {
   const link = String(address).match(/https:\/\/maps\.google\.com\/\?q=-?[\d.]+,-?[\d.]+/)?.[0];
   const text = String(address).replace(link || "", "").trim();
-  const url = link || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(text);
-  return `<div>🚚 ${esc(text)}</div><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">📍 ${link ? "موقع الزبون على جوجل ماب" : "دور على العنوان في جوجل ماب"}</a>`;
+  return `<div>🚚 ${esc(text)}</div>` + (link
+    ? `<a class="btn" href="${esc(link)}" target="_blank" rel="noopener">📍 موقع الزبون على جوجل ماب</a>`
+    : '<div class="note">📍 لم يحدد الموقع</div>');
 }
 
 function beep() {
