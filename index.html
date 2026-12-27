@@ -680,13 +680,6 @@ async function loadReport() {
     (best.map(t => `<div class="row"><span>${esc(t.name)} × ${esc(qtyText(t.qty, t.kg))}</span><b>${money(t.money)}</b></div>`).join("") || "لسه مفيش") +
     '</div><p class="muted">الإجمالي شامل التوصيل، ومن غير الطلبات الملغية.</p>';
 }
-// دخول صاحب المحل: 5 ضغطات ورا بعض على اسم المحل
-let taps = 0, tapTimer;
-document.querySelector("header h1").onclick = () => {
-  clearTimeout(tapTimer);
-  tapTimer = setTimeout(() => taps = 0, 1500);
-  if (++taps === 5) { taps = 0; location.hash = "owner"; }
-};
 window.onhashchange = () => { scrollTo(0, 0); route(); };
 $("goCart").onclick = () => { location.hash = "cart"; };
 
