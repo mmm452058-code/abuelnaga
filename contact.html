@@ -34,13 +34,14 @@ a.btn{display:inline-block;padding:12px 16px;border-radius:8px;background:#efe8f
     <button>دخول</button>
   </form>
   <div id="panel" hidden>
-    <button id="sound" class="light">🔔 شغّل صوت الطلبات</button>
+    <button id="sound" class="light">🔔 شغّل الإشعارات</button>
     <button id="logout" class="light">خروج</button>
     <p id="msg" class="note"></p>
     <div id="orders"></div>
   </div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="push.js"></script>
 <script>
 const db = supabase.createClient(
   "https://ifwskpwsvqcvpsrmnxvy.supabase.co",
@@ -110,12 +111,14 @@ $("orders").onclick = async e => {
 };
 $("sound").onclick = () => {
   audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-  audio.resume(); beep(); $("sound").textContent = "🔔 الصوت شغال";
+  audio.resume(); beep();
+  pushRegister(db, true).then(() => $("sound").textContent = "🔔 الإشعارات شغالة").catch(e => alert(e.message));
 };
 async function start() {
   const { data } = await db.auth.getSession();
   $("login").hidden = !!data.session;
   $("panel").hidden = !data.session;
+  if (data.session) pushRegister(db, false).then(on => { if (on) $("sound").textContent = "🔔 الإشعارات شغالة"; }).catch(() => {});
   load();
 }
 $("login").onsubmit = async e => {
@@ -125,7 +128,7 @@ $("login").onsubmit = async e => {
   if (error) return alert("الإيميل أو كلمة السر غلط");
   f.reset(); start();
 };
-$("logout").onclick = async () => { await db.auth.signOut(); shown = ""; known = null; $("orders").innerHTML = ""; start(); };
+$("logout").onclick = async () => { await pushRemove(db); await db.auth.signOut(); shown = ""; known = null; $("orders").innerHTML = ""; start(); };
 setInterval(load, 15000);
 start();
 </script>

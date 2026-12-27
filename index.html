@@ -129,7 +129,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
       <button data-tab="Report" class="light" style="flex:1">📊 التقرير</button>
     </div>
     <div id="tabOrders">
-    <button id="sound" class="light">🔔 شغّل صوت الطلبات</button>
+    <button id="sound" class="light">🔔 شغّل الإشعارات</button>
     <h2>📦 الطلبات</h2>
     <label><input id="activeOnly" type="checkbox" checked> اخفي الطلبات اللي اتوصلت أو اتلغت</label>
     <div id="counts" class="card"></div>
@@ -203,6 +203,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
 </nav>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="push.js"></script>
 <script>
 const db = supabase.createClient(
   "https://ifwskpwsvqcvpsrmnxvy.supabase.co",
@@ -601,7 +602,8 @@ function beep() {
 }
 $("sound").onclick = () => {
   audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-  audio.resume(); beep(); $("sound").textContent = "🔔 الصوت شغال";
+  audio.resume(); beep();
+  pushRegister(db, true).then(() => $("sound").textContent = "🔔 الإشعارات شغالة").catch(e => alert(e.message));
 };
 setInterval(() => {
   if (location.hash === "#owner" && !$("panel").hidden) { loadOrders(); loadStock(); }
@@ -796,7 +798,10 @@ async function route() {
   const { data } = await db.auth.getSession();
   $("loginForm").hidden = !!data.session;
   $("panel").hidden = !data.session;
-  if (data.session) { await loadProducts(); loadOrders(); loadStock(); }
+  if (data.session) {
+    pushRegister(db, false).then(on => { if (on) $("sound").textContent = "🔔 الإشعارات شغالة"; }).catch(() => {});
+    await loadProducts(); loadOrders(); loadStock();
+  }
 }
 
 $("loginForm").onsubmit = async e => {
@@ -806,7 +811,7 @@ $("loginForm").onsubmit = async e => {
   });
   if (!fail(error)) { e.target.reset(); route(); }
 };
-$("logout").onclick = async () => { await db.auth.signOut(); $("orders").innerHTML = ""; route(); };
+$("logout").onclick = async () => { await pushRemove(db); await db.auth.signOut(); $("orders").innerHTML = ""; route(); };
 $("refresh").onclick = async () => { await loadProducts(); loadOrders(); loadStock(); };
 $("tabs").onclick = e => {
   const tab = e.target.dataset.tab;
