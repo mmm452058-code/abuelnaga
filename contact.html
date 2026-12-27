@@ -88,7 +88,7 @@ async function load() {
   const snap = JSON.stringify(data);
   if (snap === shown) return;
   shown = snap;
-  $("orders").innerHTML = data.filter(o => !o.delivered).map(o => `<div class="card"><b>طلب #${esc(o.id)} - ${esc(o.name)}</b>
+  $("orders").innerHTML = data.filter(o => !o.delivered && o.name !== "بيع المحل").map(o => `<div class="card"><b>طلب #${esc(o.id)} - ${esc(o.name)}</b>
     <div class="muted">${new Date(o.created_at).toLocaleString("ar-EG")} | ${o.status === "اتسلم" ? "📦 جاهز للتوصيل" : esc(o.status)}</div>
     <ul>${o.items.filter(i => i.id !== "note").map(i => `<li>${esc(i.name)} × ${esc(qty(i))}</li>`).join("")}</ul>
     ${o.items.filter(i => i.id === "note").map(i => `<div class="note">📝 ${esc(i.name)}</div>`).join("")}
