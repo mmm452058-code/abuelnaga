@@ -3,9 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>لوحة صاحب المحل</title>
-<link rel="icon" href="icon.png">
-<meta http-equiv="refresh" content="0; url=./#owner">
+<title>إدارة المحل</title>
+<link rel="manifest" href="admin.json">
+<link rel="icon" href="admin.png">
+<link rel="apple-touch-icon" href="admin.png">
+<meta name="theme-color" content="#1c261f">
+<style>html,body{margin:0;height:100%;overflow:hidden}iframe{border:0;width:100%;height:100%}</style>
 </head>
-<body><p><a href="./#owner">افتح لوحة صاحب المحل</a></p></body>
+<body>
+<iframe id="app" title="لوحة صاحب المحل"></iframe>
+<script>
+const app = document.getElementById("app");
+app.onload = () => {
+  const d = app.contentDocument;
+  d.head.insertAdjacentHTML("beforeend", "<style>#owner>p:first-child{display:none}</style>");
+};
+app.src = "./?t=" + Date.now() + "#owner";
+</script>
+</body>
 </html>

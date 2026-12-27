@@ -1,0 +1,19 @@
+{
+ "id": "admin.html",
+ "name": "إدارة المحل",
+ "short_name": "إدارة المحل",
+ "start_url": "./admin.html",
+ "scope": "./admin.html",
+ "display": "standalone",
+ "lang": "ar",
+ "dir": "rtl",
+ "background_color": "#ffffff",
+ "theme_color": "#1c261f",
+ "icons": [
+  {
+   "src": "admin.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  }
+ ]
+}
