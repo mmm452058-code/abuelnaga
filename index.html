@@ -825,6 +825,10 @@ async function loadReport() {
     : period === "month" ? new Date(now.getFullYear(), now.getMonth(), 1) : new Date(0);
   const { data, error } = await fetchAll(() => db.from("sales").select("*").gte("sold_at", from.toISOString()).order("id"));
   if (error) { $("report").innerHTML = '<p class="warn">التقرير محتاج تشغّل ملف stock.sql في Supabase. ' + esc(error.message) + "</p>"; return; }
+  const got = await fetchAll(() => db.from("orders").select("*").gte("delivered_at", from.toISOString()).order("id"));
+  const gotList = got.data || [];
+  const gotTotal = gotList.reduce((t, o) => t + Number(o.total), 0);
+  const gotFee = gotList.reduce((t, o) => t + (Array.isArray(o.items) ? o.items : []).filter(i => i.id === "delivery").reduce((x, i) => x + Number(i.price), 0), 0);
   let goods = 0, delivery = 0, cost = 0, profit = 0, unknown = 0;
   const per = {};
   for (const r of data) {
@@ -844,6 +848,9 @@ async function loadReport() {
     <div class="card">${line("مبيعات الأصناف", goods)}${line("دخل التوصيل", delivery)}${line("إجمالي الداخل", goods + delivery)}<hr>
       ${line("تكلفة البضاعة بالجملة", cost)}${line("ربح الأصناف", profit)}${line("الربح + التوصيل", profit + delivery)}
       ${unknown ? `<div class="warn">فيه مبيعات بـ ${money(unknown)} من غير سعر جملة، مش محسوبة في الربح</div>` : ""}</div>
+    <h2>🛵 موظف التوصيل</h2>
+    <div class="card">${got.error ? '<div class="warn">شغّل كود التوصيل في Supabase</div>' : `<div class="row"><span>طلبات وصلها</span><b>${gotList.length}</b></div>
+      ${line("إجمالي المبلغ", gotTotal)}${line("منها مصاريف التوصيل", gotFee)}`}</div>
     <h2>ربح كل صنف</h2>` +
     (rows.map(t => `<div class="card"><b>${esc(t.name)}</b><div class="muted">اتباع: ${esc(qtyText(t.qty, t.kg))} بـ ${money(t.money)}</div>
       <div>الربح: <b class="price">${t.unknown && !t.cost ? "حدد سعر الجملة" : money(t.profit)}</b></div></div>`).join("") || '<p class="muted">لسه مفيش طلبات اتسلمت.</p>') +
