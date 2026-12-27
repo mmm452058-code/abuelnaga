@@ -926,6 +926,13 @@ async function loadReport() {
   const ready = await db.from("orders").select("id", { count: "exact", head: true }).gte("done_at", from.toISOString());
   const gotTotal = gotList.reduce((t, o) => t + Number(o.total), 0);
   const gotFee = gotList.reduce((t, o) => t + (Array.isArray(o.items) ? o.items : []).filter(i => i.id === "delivery").reduce((x, i) => x + Number(i.price), 0), 0);
+  // الفاتورة = كل طلب أو بيعة كاشير اتسجلت مبيعاتها
+  const counter = await fetchAll(() => db.from("orders").select("id").eq("customer_name", COUNTER).gte("created_at", from.toISOString()).order("id"));
+  const counterIds = new Set((counter.data || []).map(o => String(o.id)));
+  const bills = {};
+  for (const r of data) bills[r.order_id] = (bills[r.order_id] || 0) + r.price * r.qty;
+  const all = Object.entries(bills), cash = all.filter(([id]) => counterIds.has(String(id))), online = all.filter(([id]) => !counterIds.has(String(id)));
+  const billsSum = list => list.reduce((t, [, v]) => t + v, 0);
   let goods = 0, delivery = 0, cost = 0, profit = 0, unknown = 0;
   const per = {};
   for (const r of data) {
@@ -945,6 +952,9 @@ async function loadReport() {
     <div class="card">${line("مبيعات الأصناف", goods)}${line("دخل التوصيل", delivery)}${line("إجمالي الداخل", goods + delivery)}<hr>
       ${line("تكلفة البضاعة بالجملة", cost)}${line("ربح الأصناف", profit)}${line("الربح + التوصيل", profit + delivery)}
       ${unknown ? `<div class="warn">فيه مبيعات بـ ${money(unknown)} من غير سعر جملة، مش محسوبة في الربح</div>` : ""}</div>
+    <h2>🧾 الفواتير</h2>
+    <div class="card"><div class="row" style="padding:4px 0"><span>عدد الفواتير</span><b>${all.length}</b></div>
+      ${line("إجمالي الفواتير", billsSum(all))}${counter.error ? "" : `<hr>${line("فواتير الكاشير (" + cash.length + ")", billsSum(cash))}${line("فواتير الطلبات (" + online.length + ")", billsSum(online))}`}</div>
     <h2>📋 موظف التجهيز</h2>
     <div class="card"><div class="row"><span>طلبات جهزها</span><b>${ready.error ? "—" : ready.count ?? 0}</b></div></div>
     <h2>🛵 موظف التوصيل</h2>
