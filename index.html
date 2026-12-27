@@ -967,10 +967,24 @@ function addToSale(p) {
   showSale();
 }
 function showSale() {
-  $("sale").innerHTML = sale.map((i, n) => `<div class="row" style="margin-bottom:8px"><span>${esc(i.name)} × ${esc(qtyText(i.qty, i.kg))}</span>
-    <span>${money(i.price * i.qty)} <button class="light" data-drop="${n}">✕</button></span></div>`).join("") || '<p class="muted">امسح أول صنف.</p>';
-  $("saleTotal").textContent = "الإجمالي: " + money(sum(sale));
+  $("sale").innerHTML = sale.map((i, n) => `<div style="margin-bottom:12px;border-bottom:1px solid #eee;padding-bottom:8px">
+    <div class="row"><b>${esc(i.name)}</b><button class="light" data-drop="${n}">✕</button></div>
+    <div class="row"><label>${i.kg ? "الوزن بالجرام" : "الكمية"}: <input data-qty="${n}" inputmode="${i.kg ? "decimal" : "numeric"}" value="${i.kg ? Math.round(i.qty * 1000) : i.qty}" style="width:100px;text-align:center;font-weight:bold"></label>
+    <span id="line${n}">${money(i.price * i.qty)}</span></div></div>`).join("") || '<p class="muted">امسح أول صنف.</p>';
+  showSaleTotal();
 }
+function showSaleTotal() { $("saleTotal").textContent = "الإجمالي: " + money(sum(sale)); }
+$("sale").addEventListener("focusin", e => { if (e.target.dataset.qty !== undefined) setTimeout(() => e.target.select()); });
+$("sale").addEventListener("input", e => {
+  const n = e.target.dataset.qty;
+  if (n === undefined) return;
+  const i = sale[n], v = Number(latin(e.target.value).replace(/[٫,]/, "."));
+  // الكمية الغلط أو الفاضية بتبقى صفر ومش بتتباع
+  i.qty = v > 0 && (i.kg || Number.isInteger(v)) ? (i.kg ? round3(v / 1000) : v) : 0;
+  $("line" + n).textContent = money(i.price * i.qty);
+  showSaleTotal();
+});
+$("sale").addEventListener("keydown", e => { if (e.key === "Enter") e.target.blur(); });
 function findCode(text) {
   const t = latin(text);
   $("matches").innerHTML = "";
@@ -1007,6 +1021,8 @@ $("orders").addEventListener("click", e => {
 });
 $("sell").onclick = async () => {
   if (!sale.length) return alert("مفيش أصناف");
+  const bad = sale.find(i => !(i.qty > 0));
+  if (bad) return alert("اكتب كمية صحيحة لـ " + bad.name);
   $("sell").disabled = true;
   const order = { customer_name: COUNTER, phone: "-", delivery: false, address: "", items: sale, total: sum(sale), status: "جاهز" };
   const { data, error } = await db.from("orders").insert(order).select();
