@@ -117,7 +117,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <div id="tabOrders">
     <button id="sound" class="light">🔔 شغّل صوت الطلبات</button>
     <h2>📦 الطلبات</h2>
-    <label><input id="activeOnly" type="checkbox" checked> اخفي الطلبات اللي اتسلمت أو اتلغت</label>
+    <label><input id="activeOnly" type="checkbox" checked> اخفي الطلبات اللي اتوصلت أو اتلغت</label>
     <div id="orders"></div>
     </div>
     <div id="tabItems" hidden>
@@ -507,7 +507,7 @@ async function loadMine() {
   const { data, error } = await db.rpc("my_orders", { tracks });
   if (error || !data) return;
   $("mine").hidden = !data.length;
-  $("myOrders").innerHTML = data.map(o => `<div class="card row"><span>طلب #${esc(o.id)}<br><span class="muted">${money(o.total)}</span></span><b>${esc(o.status)}</b></div>`).join("");
+  $("myOrders").innerHTML = data.map(o => `<div class="card row"><span>طلب #${esc(o.id)}<br><span class="muted">${money(o.total)}</span></span><b>${o.status === "اتسلم" ? "✅ تم التوصيل" : esc(o.status)}</b></div>`).join("");
 }
 
 /* لوحة صاحب المحل */
@@ -587,7 +587,7 @@ async function loadOrders() {
       <b>${money(o.total)}</b>
       ${Math.abs(real - o.total) > 0.01 ? `<div class="warn">⚠️ راجع السعر: بأسعارك الحالية ${money(real)}</div>` : ""}
       <a href="${esc(wa(o.phone, text))}" target="_blank" rel="noopener">💬 ابعتله على واتساب</a>
-      <select data-order="${o.id}">${statuses.map(s => `<option ${s === o.status ? "selected" : ""}>${s}</option>`).join("")}</select></div>`;
+      <select data-order="${o.id}">${statuses.map(s => `<option value="${s}" ${s === o.status ? "selected" : ""}>${s === "اتسلم" ? "تم التوصيل" : s}</option>`).join("")}</select></div>`;
   }).join("") || '<p class="muted">لسه مفيش طلبات.</p>';
 }
 
@@ -842,7 +842,7 @@ async function loadReport() {
     <h2>ربح كل صنف</h2>` +
     (rows.map(t => `<div class="card"><b>${esc(t.name)}</b><div class="muted">اتباع: ${esc(qtyText(t.qty, t.kg))} بـ ${money(t.money)}</div>
       <div>الربح: <b class="price">${t.unknown && !t.cost ? "حدد سعر الجملة" : money(t.profit)}</b></div></div>`).join("") || '<p class="muted">لسه مفيش طلبات اتسلمت.</p>') +
-    '<p class="muted">بيتحسب من الطلبات اللي حالتها "اتسلم".</p>';
+    '<p class="muted">بيتحسب من الطلبات اللي حالتها "تم التوصيل".</p>';
 }
 $("report").onclick = e => {
   if (e.target.dataset.period) { period = e.target.dataset.period; loadReport(); }

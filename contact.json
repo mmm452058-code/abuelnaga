@@ -1,0 +1,19 @@
+{
+ "id": "contact.html",
+ "name": "موظف التوصيل",
+ "short_name": "موظف التوصيل",
+ "start_url": "./contact.html",
+ "scope": "./contact.html",
+ "display": "standalone",
+ "lang": "ar",
+ "dir": "rtl",
+ "background_color": "#ffffff",
+ "theme_color": "#6b3fa0",
+ "icons": [
+  {
+   "src": "contact.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  }
+ ]
+}
