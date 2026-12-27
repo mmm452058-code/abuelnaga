@@ -289,7 +289,8 @@ function showProducts() {
       ${p.by_weight ? `<b>اختار الوزن:</b><div class="weights">${weights.map(([w, label]) => `<button type="button" data-weight="${p.id}" data-w="${w}" class="${w === weightOf(p.id) ? "on" : ""}">${label}</button>`).join("")}</div>
       <input data-grams="${p.id}" inputmode="numeric" placeholder="أو اكتب بالجرام" value="${picked[p.id] ? Math.round(picked[p.id] * 1000) : ""}">
       <div class="price" id="line${p.id}">${weightLine(p)}</div>` : ""}
-      <button data-add="${p.id}">${cart[p.id] ? "في السلة: " + qtyText(cart[p.id], p.by_weight) + " +" : "أضف للسلة"}</button></div>`).join("") + "</div>"
+      ${avail[p.id] !== undefined && !soldOut(p) ? `<div class="muted">المتوفر: ${qtyText(Number(avail[p.id]), p.by_weight)}</div>` : ""}
+      <button data-add="${p.id}" ${soldOut(p) ? "disabled" : ""}>${soldOut(p) ? "خلصان" : cart[p.id] ? "في السلة: " + qtyText(cart[p.id], p.by_weight) + " +" : "أضف للسلة"}</button></div>`).join("") + "</div>"
     : '<p class="muted">مفيش أصناف.</p>';
 }
 
@@ -357,7 +358,33 @@ $("settingsForm").onsubmit = async e => {
   await loadSettings(); alert("✅ اتحفظ");
 };
 
+// المتوفر في المخزن (الصنف اللي مالوش كمية مسجلة مفتوح)
+let avail = {};
+const soldOut = p => avail[p.id] !== undefined && Number(avail[p.id]) < (p.by_weight ? 0.1 : 1);
+function limitCart() {
+  const notes = [];
+  for (const id in cart) {
+    const p = products.find(x => x.id == id);
+    if (!p || avail[id] === undefined) continue;
+    const max = p.by_weight ? Number(avail[id]) : Math.floor(Number(avail[id]));
+    if (cart[id] <= max) continue;
+    if (soldOut(p)) { delete cart[id]; notes.push(p.name + " خلص من المخزن"); }
+    else { cart[id] = max; notes.push("المتوفر من " + p.name + ": " + qtyText(max, p.by_weight) + " بس"); }
+  }
+  if (notes.length) setTimeout(() => alert(notes.join("\n")), 50);
+  return !notes.length;
+}
+async function loadAvailable() {
+  const { data, error } = await db.rpc("abu_available");
+  if (error || !data || Array.isArray(data) || JSON.stringify(data) === JSON.stringify(avail)) return true;
+  avail = data;
+  const ok = limitCart();
+  showCart();
+  return ok;
+}
+
 function showCart() {
+  limitCart();
   const items = cartItems();
   $("cart").innerHTML = items.map(i => `<div class="row" style="margin-bottom:8px"><span>${esc(i.name)}</span>
     <span><button class="light" data-add="${i.id}">+</button> <span class="qty">${qtyText(i.qty, i.kg)}</span>
@@ -429,6 +456,7 @@ form.onsubmit = async e => {
   const note = form.elements.note.value.trim();
   if (note) items.push({ id: "note", name: note, price: 0, qty: 1, kg: false });
   $("send").disabled = true;
+  if (!(await loadAvailable())) { $("send").disabled = false; return; }
   const order = {
     customer_name: form.customer_name.value.trim(),
     phone: form.phone.value.trim(),
@@ -440,7 +468,7 @@ form.onsubmit = async e => {
   let { error } = await db.from("orders").insert(track ? { ...order, track } : order);
   if (error?.code && track) { track = null; ({ error } = await db.from("orders").insert(order)); }
   $("send").disabled = false;
-  if (fail(error)) return;
+  if (fail(error)) { loadAvailable(); return; }
   store("abu_last", items.filter(i => i.id !== "delivery" && i.id !== "note").map(({ id, qty, kg }) => ({ id, qty, kg })));
   showReorder();
   store("abu_info", { customer_name: order.customer_name, phone: order.phone, address: form.address.value.trim() });
@@ -450,7 +478,7 @@ form.onsubmit = async e => {
   const keep = store("abu_info") || order;
   form.reset(); form.delivery.onchange();
   for (const k of ["customer_name", "phone", "address"]) form.elements[k].value = keep[k] || "";
-  showCart(); loadMine();
+  showCart(); loadMine(); loadAvailable();
   alert("✅ طلبك وصل! هنكلمك قريب.");
 };
 
@@ -501,7 +529,7 @@ $("sound").onclick = () => {
 };
 setInterval(() => {
   if (location.hash === "#owner" && !$("panel").hidden) { loadOrders(); loadStock(); }
-  else if (location.hash !== "#owner") loadMine();
+  else if (location.hash !== "#owner") { loadMine(); loadAvailable(); }
 }, 20000);
 
 async function loadOrders() {
@@ -688,7 +716,7 @@ async function fetchAll(query) {
 
 /* المخزن */
 let inventory = {}, warned = null;
-const isLow = v => !!v && Number(v.low) > 0 && Number(v.stock) <= Number(v.low);
+const isLow = v => !!v && v.stock !== null && Number(v.low) > 0 && Number(v.stock) <= Number(v.low);
 const amount = (q, p) => round3(Number(q)) + (p.by_weight ? " كجم" : " قطعة");
 
 async function loadStock() {
@@ -721,7 +749,7 @@ function showStock() {
     const v = inventory[p.id] || { stock: 0, cost: 0, low: 0 };
     const profit = v.cost > 0 ? Number(p.price) - v.cost : null;
     return `<div class="card"><b>${esc(p.name)}</b> ${isLow(inventory[p.id]) ? '<span class="sale">قرب يخلص</span>' : ""}
-      <div>في المخزن: <b>${inventory[p.id] ? amount(v.stock, p) : "لسه متسجلش"}</b></div>
+      <div>في المخزن: <b>${inventory[p.id] && v.stock !== null ? amount(v.stock, p) : "لسه متسجلش"}</b></div>
       <div class="muted">جملة: ${v.cost > 0 ? money(v.cost) : "—"} | بيع: ${money(p.price)} | ربح ${p.by_weight ? "الكيلو" : "القطعة"}: ${profit === null ? "—" : money(profit)}</div>
       <div class="muted">التنبيه عند: ${v.low > 0 ? amount(v.low, p) : "مش متحدد"}</div>
       <button class="light" data-stock="add" data-id="${p.id}">➕ بضاعة جديدة</button>
@@ -792,7 +820,7 @@ $("report").onclick = e => {
 window.onhashchange = () => { scrollTo(0, 0); route(); };
 $("goCart").onclick = () => { location.hash = "cart"; };
 
-loadProducts().then(() => { route(); loadSettings(); loadMine(); });
+loadProducts().then(() => { route(); loadSettings(); loadMine(); loadAvailable(); });
 </script>
 </body>
 </html>
