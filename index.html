@@ -938,6 +938,12 @@ async function loadReport() {
   for (const r of data) bills[r.order_id] = (bills[r.order_id] || 0) + r.price * r.qty;
   const all = Object.entries(bills), cash = all.filter(([id]) => counterIds.has(String(id))), online = all.filter(([id]) => !counterIds.has(String(id)));
   const billsSum = list => list.reduce((t, [, v]) => t + v, 0);
+  // الأوردرات = طلبات الزبائن (من غير بيع الكاشير)
+  const placed = await fetchAll(() => db.from("orders").select("id,status,delivery,done_at,delivered_at").neq("customer_name", COUNTER).gte("created_at", from.toISOString()).order("id"));
+  const orders = placed.data || [];
+  const cancelled = orders.filter(o => o.status === "ملغي").length;
+  const finished = orders.filter(o => o.status === "اتسلم" && !onWay(o)).length;
+  const count = (label, n) => `<div class="row" style="padding:4px 0"><span>${label}</span><b>${placed.error ? "—" : n}</b></div>`;
   let goods = 0, delivery = 0, cost = 0, profit = 0, unknown = 0;
   const per = {};
   for (const r of data) {
@@ -954,6 +960,7 @@ async function loadReport() {
   const rows = Object.values(per).sort((a, b) => b.profit - a.profit);
   $("report").innerHTML = `<div style="display:flex;gap:6px;margin-bottom:8px">${[["day", "النهارده"], ["month", "الشهر ده"], ["all", "الكل"]]
       .map(([k, t]) => `<button data-period="${k}" class="${k === period ? "" : "light"}" style="flex:1">${t}</button>`).join("")}</div>
+    <div class="card">${count("📦 <b>عدد الأوردرات</b>", orders.length)}<hr>${count("✅ اتوصلت أو اتسلمت", finished)}${count("⏳ لسه ماخلصتش", orders.length - finished - cancelled)}${count("❌ ملغية", cancelled)}</div>
     <div class="card">${line("مبيعات الأصناف", goods)}${line("دخل التوصيل", delivery)}${line("إجمالي الداخل", goods + delivery)}<hr>
       ${line("تكلفة البضاعة بالجملة", cost)}${line("ربح الأصناف", profit)}${line("الربح + التوصيل", profit + delivery)}
       ${unknown ? `<div class="warn">فيه مبيعات بـ ${money(unknown)} من غير سعر جملة، مش محسوبة في الربح</div>` : ""}</div>
