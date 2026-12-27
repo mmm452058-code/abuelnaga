@@ -627,6 +627,8 @@ async function route() {
   $("checkout").hidden = !checkout;
   showTotals(cartItems());
   $("owner").hidden = !owner;
+  $("nav").hidden = owner;
+  document.querySelector("header h1").textContent = owner ? "👤 لوحة صاحب المحل" : "🛒 سوبر ماركت ابوالنجا";
   if (!owner) return;
   const { data } = await db.auth.getSession();
   $("loginForm").hidden = !!data.session;
