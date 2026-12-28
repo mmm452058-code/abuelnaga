@@ -940,8 +940,12 @@ async function loadReport() {
   const all = Object.entries(bills), cash = all.filter(([id]) => counterIds.has(String(id))), online = all.filter(([id]) => !counterIds.has(String(id)));
   const billsSum = list => list.reduce((t, [, v]) => t + v, 0);
   // الأوردرات = طلبات الزبائن (من غير بيع الكاشير)
-  const placed = await fetchAll(() => db.from("orders").select("id,status,delivery,done_at,delivered_at").neq("customer_name", COUNTER).gte("created_at", from.toISOString()).order("id"));
+  const placed = await fetchAll(() => db.from("orders").select("id,customer_name,status,delivery,done_at,delivered_at").neq("customer_name", COUNTER).gte("created_at", from.toISOString()).order("id"));
   const orders = placed.data || [];
+  const names = new Map(orders.map(o => [String(o.id), o.customer_name]));
+  const billList = all.sort(([a], [b]) => b - a).slice(0, 30).map(([id, v]) => `<div class="row" style="padding:6px 0;border-top:1px solid #eee">
+    <span><b style="font-size:17px">فاتورة #${esc(id)}</b><br><span class="muted">${counterIds.has(String(id)) ? "كاشير" : esc(names.get(String(id)) || "طلب")}</span></span>
+    <b>${money(v)}</b><button class="red" data-delbill="${esc(id)}">🗑️ امسح</button></div>`).join("");
   const cancelled = orders.filter(o => o.status === "ملغي").length;
   const finished = orders.filter(o => o.status === "اتسلم" && !onWay(o)).length;
   const count = (label, n) => `<div class="row" style="padding:4px 0"><span>${label}</span><b>${placed.error ? "—" : n}</b></div>`;
@@ -967,7 +971,7 @@ async function loadReport() {
       ${unknown ? `<div class="warn">فيه مبيعات بـ ${money(unknown)} من غير سعر جملة، مش محسوبة في الربح</div>` : ""}</div>
     <h2>🧾 الفواتير</h2>
     <div class="card"><div class="row" style="padding:4px 0"><span>عدد الفواتير</span><b>${all.length}</b></div>
-      ${line("إجمالي الفواتير", billsSum(all))}${counter.error ? "" : `<hr>${line("فواتير الكاشير (" + cash.length + ")", billsSum(cash))}${line("فواتير الطلبات (" + online.length + ")", billsSum(online))}`}</div>
+      ${line("إجمالي الفواتير", billsSum(all))}${counter.error ? "" : `<hr>${line("فواتير الكاشير (" + cash.length + ")", billsSum(cash))}${line("فواتير الطلبات (" + online.length + ")", billsSum(online))}`}${billList}</div>
     <h2>📋 موظف التجهيز</h2>
     <div class="card"><div class="row"><span>طلبات جهزها</span><b>${ready.error ? "—" : ready.count ?? 0}</b></div></div>
     <h2>🛵 موظف التوصيل</h2>
@@ -1069,7 +1073,7 @@ $("sale").onclick = e => {
 
 function billHtml(o) {
   const items = (Array.isArray(o.items) ? o.items : []).filter(i => i.id !== "note");
-  return `<div style="text-align:center"><b style="font-size:17px">سوبر ماركت ابوالنجا</b><br>فاتورة #${esc(o.id)}<br>${new Date(o.created_at || Date.now()).toLocaleString("ar-EG")}</div>
+  return `<div style="text-align:center"><b style="font-size:17px">سوبر ماركت ابوالنجا</b><br><b style="font-size:20px">فاتورة رقم ${esc(o.id)}</b><br>${new Date(o.created_at || Date.now()).toLocaleString("ar-EG")}</div>
     ${o.customer_name !== COUNTER ? `<div>${esc(o.customer_name)} - ${esc(o.phone)}</div>` : ""}
     <table>${items.map(i => `<tr><td>${esc(i.name)} × ${esc(qtyText(Number(i.qty), i.kg))}</td><td>${money(i.price * i.qty)}</td></tr>`).join("")}</table>
     <p><b>الإجمالي: ${money(o.total)}</b></p><p style="text-align:center">شكراً لزيارتكم</p>`;
@@ -1085,6 +1089,7 @@ $("orders").addEventListener("click", async e => {
   afterWipe();
 });
 $("tabReport").addEventListener("click", async e => {
+  if (e.target.dataset.delbill) return deleteOne(e.target.dataset.delbill);
   const what = e.target.dataset.wipe;
   if (!what) return;
   if (what === "one") return deleteOne();
@@ -1098,8 +1103,8 @@ $("tabReport").addEventListener("click", async e => {
   alert("اتمسح " + data + " طلب ✅");
   afterWipe();
 });
-async function deleteOne() {
-  const typed = prompt("اكتب رقم الطلب أو الفاتورة اللي عاوز تمسحها:");
+async function deleteOne(known) {
+  const typed = known || prompt("اكتب رقم الطلب أو الفاتورة اللي عاوز تمسحها:");
   if (typed === null) return;
   const id = latin(typed).replace("#", "").trim();
   if (!/^\d+$/.test(id)) return alert("اكتب رقم الطلب بس، مثلاً 124");
@@ -1129,6 +1134,7 @@ $("sell").onclick = async () => {
   const done = await db.from("orders").update({ status: "اتسلم" }).eq("id", data[0].id);
   fail(done.error);
   lastSale = data[0]; sale = []; showSale();
+  $("lastBill").textContent = "🖨️ اطبع آخر فاتورة #" + lastSale.id;
   $("sell").disabled = false; $("lastBill").hidden = false; $("shareBill").hidden = !navigator.share;
   loadStock(); printBill(lastSale);
 };
