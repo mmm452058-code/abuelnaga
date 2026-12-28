@@ -177,6 +177,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <div id="tabReport" hidden><div id="report"></div>
     <div class="card"><b>🗑️ مسح التجارب</b>
       <p class="muted">بيمسح الطلبات وفواتيرها من التقرير، والكميات اللي اتخصمت ترجع للمخزن. الأصناف والأسعار مش بتتمسح. المسح مالوش رجوع.</p>
+      <button class="red" data-wipe="one" style="width:100%;margin-bottom:6px">امسح طلب واحد برقمه</button>
       <button class="red" data-wipe="old" style="width:100%;margin-bottom:6px">امسح اللي قبل النهارده</button>
       <button class="red" data-wipe="all" style="width:100%">امسح كل الطلبات والتقارير</button></div></div>
     <div id="tabChat" hidden></div>
@@ -1086,6 +1087,7 @@ $("orders").addEventListener("click", async e => {
 $("tabReport").addEventListener("click", async e => {
   const what = e.target.dataset.wipe;
   if (!what) return;
+  if (what === "one") return deleteOne();
   const label = what === "all" ? "كل الطلبات والتقارير ورسايل الشات" : "كل الطلبات والتقارير اللي قبل النهارده";
   const typed = prompt("هتمسح " + label + " ومش هترجع تاني.\nللتأكيد اكتب: مسح");
   if (typed === null) return;
@@ -1096,6 +1098,20 @@ $("tabReport").addEventListener("click", async e => {
   alert("اتمسح " + data + " طلب ✅");
   afterWipe();
 });
+async function deleteOne() {
+  const typed = prompt("اكتب رقم الطلب أو الفاتورة اللي عاوز تمسحها:");
+  if (typed === null) return;
+  const id = latin(typed).replace("#", "").trim();
+  if (!/^\d+$/.test(id)) return alert("اكتب رقم الطلب بس، مثلاً 124");
+  const { data: o, error } = await db.from("orders").select("id,customer_name,total").eq("id", id).maybeSingle();
+  if (error) return alert(error.message);
+  if (!o) return alert("مفيش طلب رقم " + id);
+  if (!confirm("تمسح طلب #" + o.id + " - " + o.customer_name + " (" + money(o.total) + ") نهائي؟ الكمية هترجع للمخزن.")) return;
+  const res = await db.rpc("delete_order", { p_id: String(o.id) });
+  if (res.error) return alert((res.error.code === "PGRST202" ? WIPE_HELP : "") + res.error.message);
+  alert("اتمسح طلب #" + o.id + " ✅");
+  afterWipe();
+}
 $("orders").addEventListener("click", e => {
   const o = ordersNow.find(x => x.id == e.target.dataset.print);
   if (o) printBill(o);
