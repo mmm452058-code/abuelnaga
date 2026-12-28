@@ -1,9 +1,9 @@
 {
- "id": "staff.html",
+ "id": "staff",
  "name": "تجهيز الطلبات",
  "short_name": "تجهيز الطلبات",
- "start_url": "./staff.html",
- "scope": "./staff.html",
+ "start_url": "./staff",
+ "scope": "./staff",
  "display": "standalone",
  "lang": "ar",
  "dir": "rtl",

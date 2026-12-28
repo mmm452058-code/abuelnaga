@@ -1,9 +1,9 @@
 {
- "id": "admin.html",
+ "id": "admin",
  "name": "إدارة المحل",
  "short_name": "إدارة المحل",
- "start_url": "./admin.html",
- "scope": "./admin.html",
+ "start_url": "./admin",
+ "scope": "./admin",
  "display": "standalone",
  "lang": "ar",
  "dir": "rtl",
