@@ -177,6 +177,11 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <div id="stockList"></div>
     </div>
     <div id="tabReport" hidden><div id="report"></div>
+    <div class="card"><b>💾 نسخة احتياطية</b>
+      <p class="muted">بتنزل على الموبايل. فيها أرقام وعناوين الزبائن، فماتبعتهاش لحد.</p>
+      <button data-backup="all" style="width:100%;margin-bottom:6px">💾 نزّل نسخة كاملة</button>
+      <button data-backup="items" class="light" style="width:100%">📄 نزّل الأصناف (يفتح في Excel)</button>
+      <p id="backupInfo" class="muted"></p></div>
     <div class="card"><b>🗑️ مسح التجارب</b>
       <p class="muted">بيمسح الطلبات وفواتيرها من التقرير، والكميات اللي اتخصمت ترجع للمخزن. الأصناف والأسعار مش بتتمسح. المسح مالوش رجوع.</p>
       <button class="red" data-wipe="one" style="width:100%;margin-bottom:6px">امسح طلب واحد برقمه</button>
@@ -256,7 +261,7 @@ function fail(error) {
 }
 
 async function loadProducts() {
-  const { data, error } = await db.from("products").select("*").order("category").order("name");
+  const { data, error } = await fetchAll(() => db.from("products").select("*").order("category").order("name").order("id"));
   if (error) { $("products").textContent = "مش قادرين نحمل الأصناف: " + error.message; return; }
   products = data;
   for (const id in cart) if (!products.some(p => p.id == id && p.available !== false)) delete cart[id];
@@ -321,6 +326,21 @@ $("catPick").onchange = async e => {
   if (url && await saveCatImages({ ...settings.cat_images, [catFor]: url })) { showProducts(); showMyCats(); }
 };
 
+// عرض الأصناف على دفعات عشان الصفحة تفضل سريعة
+const limits = {};
+function firstBatch(name, key, list, size) {
+  if (limits[name]?.key !== key) limits[name] = { key, size, n: size };
+  return list.slice(0, limits[name].n);
+}
+const moreButton = (name, total) => total > limits[name].n
+  ? `<button type="button" data-more="${name}" style="width:100%;margin:10px 0">⬇️ اعرض أكتر (باقي ${total - limits[name].n})</button>` : "";
+document.addEventListener("click", e => {
+  const name = e.target.dataset.more;
+  if (!name) return;
+  limits[name].n += limits[name].size;
+  ({ shop: showProducts, mine: showMyProducts, stock: showStock })[name]();
+});
+
 function showProducts() {
   const q = $("search").value.trim();
   const available = products.filter(p => p.available !== false);
@@ -329,13 +349,13 @@ function showProducts() {
   if (!names.includes(cat)) cat = "";
   $("cats").innerHTML = ["", ...names].map(c => `<button data-cat="${esc(c)}" class="${c === cat ? "on" : ""}"><i>${c === OFFERS ? "🔥" : c ? catArt(c) : "🏪"}</i>${c ? esc(c) : "الكل"}</button>`).join("");
   const list = available.filter(p => (q || !cat || (cat === OFFERS ? onSale(p) : p.category === cat)) && plain(p.name).includes(plain(q)));
-  $("products").innerHTML = list.length ? '<div class="grid">' + list.map(p => `<div class="card item">
+  $("products").innerHTML = list.length ? '<div class="grid">' + firstBatch("shop", cat + "|" + q, list, 40).map(p => `<div class="card item">
       ${p.image_url ? `<img class="pic" src="${esc(p.image_url)}" alt="" loading="lazy">` : `<div class="pic">${icon(p.category)}</div>`}
       ${onSale(p) ? '<span class="sale">عرض 🔥</span>' : ""}<div class="name">${esc(p.name)}</div><div class="price">${money(p.price)}${p.by_weight ? " / كيلو" : ""}${onSale(p) ? `<span class="old">${money(p.old_price)}</span>` : ""}</div>
       ${p.by_weight ? `<b>اختار الوزن:</b><div class="weights">${weights.map(([w, label]) => `<button type="button" data-weight="${p.id}" data-w="${w}" class="${w === weightOf(p.id) ? "on" : ""}">${label}</button>`).join("")}</div>
       <input data-grams="${p.id}" inputmode="numeric" placeholder="أو اكتب بالجرام" value="${picked[p.id] ? Math.round(picked[p.id] * 1000) : ""}">
       <div class="price" id="line${p.id}">${weightLine(p)}</div>` : ""}
-      <button data-add="${p.id}" ${soldOut(p) ? "disabled" : ""}>${soldOut(p) ? "خلصان" : cart[p.id] ? "في السلة: " + qtyText(cart[p.id], p.by_weight) + " +" : "أضف للسلة"}</button></div>`).join("") + "</div>"
+      <button data-add="${p.id}" ${soldOut(p) ? "disabled" : ""}>${soldOut(p) ? "خلصان" : cart[p.id] ? "في السلة: " + qtyText(cart[p.id], p.by_weight) + " +" : "أضف للسلة"}</button></div>`).join("") + "</div>" + moreButton("shop", list.length)
     : '<p class="muted">مفيش أصناف.</p>';
 }
 
@@ -674,7 +694,7 @@ async function loadOrders() {
 function showMyProducts() {
   const q = plain($("mySearch").value.trim());
   const mine = products.filter(p => plain(p.name + " " + p.category).includes(q) && (!$("onlyOut").checked || p.available === false));
-  $("myProducts").innerHTML = mine.map(p => `<div class="card">
+  $("myProducts").innerHTML = firstBatch("mine", q + $("onlyOut").checked, mine, 30).map(p => `<div class="card">
     <div class="row">${pic(p)}<span class="info">${esc(p.name)} - ${money(p.price)}${p.by_weight ? " / كيلو" : ""}</span><span class="muted">${p.available !== false ? "متاح" : "خلصان"}</span></div>
     <button class="light" data-photo="${p.id}">📷 صورة</button>
     <button class="light" data-weigh="${p.id}">⚖️ ${p.by_weight ? "خليه بالقطعة" : "بيع بالوزن"}</button>
@@ -684,7 +704,7 @@ function showMyProducts() {
     <button class="light" data-toggle="${p.id}">${p.available !== false ? "خلصان" : "متاح"}</button>
     <button class="light" data-barcode="${p.id}">▦ ${p.barcode ? esc(p.barcode) : "باركود"}</button>
     <button class="light" data-move="${p.id}">📂 القسم: ${esc(p.category)}</button>
-    <button class="red" data-delete="${p.id}">حذف</button></div>`).join("") || '<p class="muted">مفيش أصناف.</p>';
+    <button class="red" data-delete="${p.id}">حذف</button></div>`).join("") + moreButton("mine", mine.length) || '<p class="muted">مفيش أصناف.</p>';
 }
 
 $("owner").addEventListener("change", async e => {
@@ -890,7 +910,7 @@ function showStock() {
 
   const q = plain($("stockSearch").value.trim());
   const list = products.filter(p => plain(p.name).includes(q) && (!$("onlyLow").checked || isLow(inventory[p.id])));
-  $("stockList").innerHTML = list.map(p => {
+  $("stockList").innerHTML = firstBatch("stock", q + $("onlyLow").checked, list, 30).map(p => {
     const v = inventory[p.id] || { stock: 0, cost: 0, low: 0 };
     const profit = v.cost > 0 ? Number(p.price) - v.cost : null;
     return `<div class="card"><b>${esc(p.name)}</b> ${isLow(inventory[p.id]) ? '<span class="sale">قرب يخلص</span>' : ""}
@@ -901,7 +921,7 @@ function showStock() {
       <button class="light" data-stock="stock" data-id="${p.id}">✏️ الكمية</button>
       <button class="light" data-stock="cost" data-id="${p.id}">سعر الجملة</button>
       <button class="light" data-stock="low" data-id="${p.id}">🔔 حد التنبيه</button></div>`;
-  }).join("") || '<p class="muted">مفيش أصناف.</p>';
+  }).join("") + moreButton("stock", list.length) || '<p class="muted">مفيش أصناف.</p>';
 }
 
 $("stockList").onclick = async e => {
@@ -1217,6 +1237,49 @@ $("owner").addEventListener("click", e => {
   const card = e.target.closest("[data-open]");
   if (card) openBill(card.dataset.open);
 });
+
+/* النسخة الاحتياطية */
+function download(name, type, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+function showBackupDate() {
+  const at = store("abu_backup_at");
+  $("backupInfo").textContent = at ? "آخر نسخة كاملة: " + new Date(at).toLocaleString("ar-EG") : "لسه ماعملتش نسخة من الموبايل ده.";
+}
+async function readAll(table, key) {
+  const { data, error } = await fetchAll(() => db.from(table).select("*").order(key));
+  if (error) throw new Error(table + ": " + error.message);
+  return data;
+}
+async function backup(what) {
+  const day = new Date().toLocaleDateString("en-CA");
+  const [items, stock] = [await readAll("products", "id"), await readAll("inventory", "product_id")];
+  if (what === "items") {
+    const by = Object.fromEntries(stock.map(v => [v.product_id, v]));
+    const cell = v => '"' + String(v ?? "").replace(/"/g, '""') + '"';
+    const rows = [["الاسم", "القسم", "السعر", "بالوزن", "الباركود", "الكمية", "سعر الجملة", "حد التنبيه"],
+      ...items.map(p => [p.name, p.category, p.price, p.by_weight ? "أيوه" : "لا", p.barcode, by[p.id]?.stock, by[p.id]?.cost, by[p.id]?.low])];
+    // العلامة اللي في الأول عشان Excel يقرا العربي صح
+    return download("abuelnaga-items-" + day + ".csv", "text/csv;charset=utf-8", "\ufeff" + rows.map(r => r.map(cell).join(",")).join("\r\n"));
+  }
+  const all = { made_at: new Date().toISOString(), products: items, inventory: stock,
+    settings: await readAll("settings", "id"), orders: await readAll("orders", "id"), sales: await readAll("sales", "id") };
+  download("abuelnaga-backup-" + day + ".json", "application/json", JSON.stringify(all));
+  store("abu_backup_at", all.made_at);
+  showBackupDate();
+}
+$("tabReport").addEventListener("click", async e => {
+  const what = e.target.dataset.backup;
+  if (!what) return;
+  e.target.disabled = true;
+  try { await backup(what); } catch (error) { alert("النسخة ماكملتش: " + error.message); }
+  e.target.disabled = false;
+});
+showBackupDate();
 
 window.onhashchange = () => { scrollTo(0, 0); route(); };
 $("goCart").onclick = () => { location.hash = "cart"; };
