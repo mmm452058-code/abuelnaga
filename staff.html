@@ -44,6 +44,7 @@ label{display:block;padding:8px 0;font-size:18px}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="push.js"></script>
 <script src="chat.js"></script>
+<script src="lock.js"></script>
 <script>
 const db = supabase.createClient(
   "https://ifwskpwsvqcvpsrmnxvy.supabase.co",
@@ -81,7 +82,7 @@ async function load() {
   const list = [...data].sort((a, b) => (a.status === "جاهز") - (b.status === "جاهز"));
   $("orders").innerHTML = list.map(o => `<div class="card"><b>طلب #${esc(o.id)} - ${esc(o.name)}</b>
     <div class="muted">${new Date(o.created_at).toLocaleString("ar-EG")} | ${o.delivery ? "🚚 توصيل" : "🏪 استلام"} | ${esc(o.status)}</div>
-    ${o.items.filter(i => i.id !== "note").map((i, n) => `<label><input type="checkbox" data-done="${esc(o.id)}:${n}" ${done[o.id + ":" + n] ? "checked" : ""}> ${esc(i.name)} × ${esc(qty(i))}</label>`).join("")}
+    ${o.items.filter(i => i.id !== "note").map((i, n) => `<label><input type="checkbox" data-done="${esc(o.id)}:${n}" data-key="${esc(o.id)}:${esc(i.id)}" ${done[o.id + ":" + i.id] ? "checked" : ""}> ${esc(i.name)} × ${esc(qty(i))}</label>`).join("")}
     ${o.items.filter(i => i.id === "note").map(i => `<div class="note">📝 ${esc(i.name)}</div>`).join("")}
     ${o.status === "جديد" ? `<button data-id="${esc(o.id)}" data-status="بيتجهز">ابدأ التجهيز</button>` : ""}
     ${o.status !== "جاهز" ? `<button data-id="${esc(o.id)}" data-status="جاهز" class="light">✅ خلصت الطلب</button>` : "<b>✅ جاهز</b>"}</div>`).join("")
@@ -91,7 +92,7 @@ async function load() {
 $("orders").onchange = e => {
   const key = e.target.dataset.done;
   if (!key) return;
-  if (e.target.checked) done[key] = 1; else delete done[key];
+  if (e.target.checked) done[e.target.dataset.key] = 1; else delete done[e.target.dataset.key];
   try { localStorage.setItem("abu_staff_done", JSON.stringify(done)); } catch (e) {}
   // علامة الصح تظهر كمان في الإدارة
   const [order_id, n] = key.split(":");
@@ -121,6 +122,7 @@ $("sound").onclick = () => {
 async function start() {
   const { data } = await db.auth.getSession();
   $("login").hidden = !!data.session;
+  if (data.session) await abuLock("prep", async () => { await pushRemove(db); await db.auth.signOut(); });
   $("panel").hidden = !data.session;
   if (data.session) pushRegister(db, false).then(on => { if (on) $("sound").textContent = "🔔 الإشعارات شغالة"; }).catch(() => {});
   load();
@@ -131,9 +133,9 @@ $("login").onsubmit = async e => {
   const f = e.target;
   const { error } = await db.auth.signInWithPassword({ email: f.elements.email.value.trim(), password: f.elements.password.value });
   if (error) return alert("الإيميل أو كلمة السر غلط");
-  f.reset(); start();
+  f.reset(); abuLockPassed("prep"); start();
 };
-$("logout").onclick = async () => { await pushRemove(db); await db.auth.signOut(); chat.reset(); $("chatBox").hidden = true; shown = ""; known = null; $("orders").innerHTML = ""; start(); };
+$("logout").onclick = async () => { abuLockClear("prep"); await pushRemove(db); await db.auth.signOut(); chat.reset(); $("chatBox").hidden = true; shown = ""; known = null; $("orders").innerHTML = ""; start(); };
 setInterval(load, 15000);
 start();
 </script>

@@ -132,6 +132,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <div id="tabOrders">
     <button id="sound" class="light">🔔 شغّل الإشعارات</button>
     <h2>📦 الطلبات</h2>
+    <form data-find class="card" style="display:flex;gap:6px;align-items:center"><input inputmode="numeric" placeholder="↩️ رقم الفاتورة أو الطلب" required style="flex:1;min-width:0"><button>افتح</button></form>
     <label><input id="activeOnly" type="checkbox" checked> اخفي الطلبات اللي اتوصلت أو اتلغت</label>
     <div id="counts" class="card"></div>
     <div id="orders"></div>
@@ -158,6 +159,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <input id="photoPick" type="file" accept="image/*" hidden>
     </div>
     <div id="tabCashier" hidden>
+    <form data-find class="card" style="display:flex;gap:6px;align-items:center"><input inputmode="numeric" placeholder="↩️ مرتجع: رقم الفاتورة" required style="flex:1;min-width:0"><button>افتح</button></form>
     <form id="codeForm" class="card">
       <input id="code" placeholder="الباركود أو اسم الصنف" autocomplete="off">
       <button>➕ أضف</button> <button type="button" id="camCashier" class="light">📷 امسح بالكاميرا</button>
@@ -200,6 +202,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
 
 <button id="goCart" hidden style="position:fixed;bottom:72px;left:12px;right:12px;max-width:576px;margin:auto;padding:14px;box-shadow:0 3px 10px #0003"></button>
 
+<div id="bill" hidden style="position:fixed;inset:0;z-index:15;background:#000a;overflow-y:auto;padding:12px"><div id="billBody" class="card" style="max-width:600px;margin:auto"></div></div>
 <div id="receipt"></div>
 <div id="scanner" hidden><div id="reader"></div><button id="closeScan" class="red" style="margin:12px auto">إغلاق الكاميرا</button></div>
 
@@ -212,6 +215,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="push.js"></script>
 <script src="chat.js"></script>
+<script src="lock.js"></script>
 <script>
 const db = supabase.createClient(
   "https://ifwskpwsvqcvpsrmnxvy.supabase.co",
@@ -639,7 +643,7 @@ async function loadOrders() {
   orderAlerts(data);
   ordersNow = data;
   showCounts();
-  const snapshot = JSON.stringify(data.map(o => [o.id, o.status, isLate(o), o.done_at, o.delivered_at, o.prepared]));
+  const snapshot = JSON.stringify(data.map(o => [o.id, o.status, isLate(o), o.done_at, o.delivered_at, o.prepared, o.total]));
   if (snapshot === shown) return;
   shown = snapshot;
   const done = store("abu_done") || {};
@@ -649,14 +653,15 @@ async function loadOrders() {
     // مقارنة إجمالي الطلب بأسعارك الحالية
     const real = sum(items.map(i => ({ price: Number(products.find(p => p.id == i.id)?.price ?? i.price), qty: Number(i.qty) })));
     const text = `أهلاً ${o.customer_name}، ${(onWay(o) ? "طلبك في الطريق ليك" : messages[o.status]) || "بخصوص طلبك"} (طلب #${o.id} - ${money(o.total)}) - سوبر ماركت ابوالنجا`;
-    return `<div class="card"><b>طلب #${o.id} - ${esc(o.customer_name)}</b>
+    return `<div class="card" data-open="${o.id}" style="cursor:pointer"><b>طلب #${o.id} - ${esc(o.customer_name)}</b>
       <div class="muted">${new Date(o.created_at).toLocaleString("ar-EG")}</div>
       ${isLate(o) ? `<div class="warn">⏰ متأخر: بقاله أكتر من ${LATE} دقيقة</div>` : ""}
       <div>📞 <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a></div>
       <div>${o.delivery ? "🚚 " + addressHtml(o.address) : "🏪 استلام من المحل"}</div>
-      <div style="margin:8px 0">${items.filter(i => i.id !== "note" && i.id !== "delivery").map((i, n) => `<label style="display:block;padding:6px 0"><input type="checkbox" data-done="${o.id}:${n}" ${o.done_at || o.prepared?.[n] || done[o.id + ":" + n] ? "checked" : ""}> ${esc(i.name)} × ${esc(qtyText(Number(i.qty), i.kg))}</label>`).join("")}</div>
+      <div style="margin:8px 0">${items.filter(i => i.id !== "note" && i.id !== "delivery").map((i, n) => `<label style="display:block;padding:6px 0"><input type="checkbox" data-done="${o.id}:${n}" ${o.done_at || o.prepared?.[n] || done[o.id + ":" + i.id] ? "checked" : ""} data-key="${o.id}:${esc(i.id)}"> ${esc(i.name)} × ${esc(qtyText(Number(i.qty), i.kg))}</label>`).join("")}</div>
       ${items.filter(i => i.id === "note").map(i => `<div class="warn">📝 ${esc(i.name)}</div>`).join("")}
       <b>${money(o.total)}</b>
+      <button data-openbtn="${o.id}" style="width:100%;margin:6px 0">📂 افتح الطلب</button>
       ${Math.abs(real - o.total) > 0.01 ? `<div class="warn">⚠️ راجع السعر: بأسعارك الحالية ${money(real)}</div>` : ""}
       <a href="${esc(wa(o.phone, text))}" target="_blank" rel="noopener">💬 ابعتله على واتساب</a>
       <button class="light" data-print="${o.id}">🖨️ فاتورة</button>
@@ -686,7 +691,7 @@ $("owner").addEventListener("change", async e => {
   const key = e.target.dataset.done;
   if (key) {
     const done = store("abu_done") || {};
-    if (e.target.checked) done[key] = 1; else delete done[key];
+    if (e.target.checked) done[e.target.dataset.key] = 1; else delete done[e.target.dataset.key];
     store("abu_done", done);
     return;
   }
@@ -803,11 +808,14 @@ async function route() {
   $("owner").hidden = !owner;
   $("nav").hidden = owner;
   document.querySelector("header h1").textContent = owner ? "👤 لوحة صاحب المحل" : "🛒 سوبر ماركت ابوالنجا";
-  if (!owner) return;
+  if (!owner) { abuLockClose(); $("bill").hidden = true; return; }
   const { data } = await db.auth.getSession();
   $("loginForm").hidden = !!data.session;
-  $("panel").hidden = !data.session;
+  if (!data.session) $("panel").hidden = true;
   if (data.session) {
+    await abuLock("owner", async () => { await pushRemove(db); await db.auth.signOut(); }, () => location.hash === "#owner");
+    if (location.hash !== "#owner") return;
+    $("panel").hidden = false;
     pushRegister(db, false).then(on => { if (on) $("sound").textContent = "🔔 الإشعارات شغالة"; }).catch(() => {});
     chat.load();
     await loadProducts(); loadOrders(); loadStock();
@@ -819,9 +827,9 @@ $("loginForm").onsubmit = async e => {
   const { error } = await db.auth.signInWithPassword({
     email: e.target.email.value.trim(), password: e.target.password.value
   });
-  if (!fail(error)) { e.target.reset(); route(); }
+  if (!fail(error)) { e.target.reset(); abuLockPassed("owner"); route(); }
 };
-$("logout").onclick = async () => { await pushRemove(db); await db.auth.signOut(); chat.reset(); $("orders").innerHTML = ""; route(); };
+$("logout").onclick = async () => { abuLockClear("owner"); $("panel").hidden = true; await pushRemove(db); await db.auth.signOut(); chat.reset(); $("orders").innerHTML = ""; route(); };
 $("refresh").onclick = async () => { await loadProducts(); loadOrders(); loadStock(); };
 $("tabs").onclick = e => {
   const tab = e.target.dataset.tab;
@@ -944,7 +952,7 @@ async function loadReport() {
   const orders = placed.data || [];
   const names = new Map(orders.map(o => [String(o.id), o.customer_name]));
   const billList = all.sort(([a], [b]) => b - a).slice(0, 30).map(([id, v]) => `<div class="row" style="padding:6px 0;border-top:1px solid #eee">
-    <span><b style="font-size:17px">فاتورة #${esc(id)}</b><br><span class="muted">${counterIds.has(String(id)) ? "كاشير" : esc(names.get(String(id)) || "طلب")}</span></span>
+    <span data-openbtn="${esc(id)}" style="cursor:pointer;flex:1"><b style="font-size:17px">📂 فاتورة #${esc(id)}</b><br><span class="muted">${counterIds.has(String(id)) ? "كاشير" : esc(names.get(String(id)) || "طلب")}</span></span>
     <b>${money(v)}</b><button class="red" data-delbill="${esc(id)}">🗑️ امسح</button></div>`).join("");
   const cancelled = orders.filter(o => o.status === "ملغي").length;
   const finished = orders.filter(o => o.status === "اتسلم" && !onWay(o)).length;
@@ -1144,6 +1152,71 @@ $("shareBill").onclick = () => {
   navigator.share({ text: `سوبر ماركت ابوالنجا - فاتورة #${lastSale.id}\n${lines.join("\n")}\nالإجمالي: ${money(lastSale.total)}` }).catch(() => {});
 };
 showSale();
+
+/* فتح الطلب أو الفاتورة ومرتجع الأصناف */
+const RETURN_HELP = "المرتجع محتاج تشغّل كود المرتجع في Supabase الأول. ";
+let billNow = null;
+async function openBill(typed) {
+  const id = latin(typed).replace("#", "").trim();
+  if (!/^\d+$/.test(id)) return alert("اكتب رقم الفاتورة بس، مثلاً 124");
+  const { data: o, error } = await db.from("orders").select("*").eq("id", id).maybeSingle();
+  if (error) return alert(error.message);
+  if (!o) { $("bill").hidden = true; return alert("مفيش طلب أو فاتورة رقم " + id); }
+  billNow = o;
+  const items = Array.isArray(o.items) ? o.items : [];
+  $("billBody").innerHTML = `<div class="row"><b style="font-size:19px">${o.customer_name === COUNTER ? "فاتورة" : "طلب"} #${esc(o.id)}</b><button class="light" data-close>✕ قفل</button></div>
+    <div class="muted">${esc(o.customer_name)} | ${new Date(o.created_at).toLocaleString("ar-EG")} | ${esc(statusLabel(o.status, o))}</div>
+    ${items.filter(i => i.id !== "note" && i.id !== "delivery").map(i => `<div class="row" style="padding:10px 0;border-top:1px solid #eee">
+      <span class="info"><b>${esc(i.name)}</b><br><span class="muted">${esc(qtyText(Number(i.qty), i.kg))} = ${money(i.price * i.qty)}</span></span>
+      <button class="red" data-ret="${esc(i.id)}">↩️ رجّع</button></div>`).join("")}
+    ${items.filter(i => i.id === "delivery").map(i => `<div class="row" style="padding:6px 0;border-top:1px solid #eee"><span>مصاريف التوصيل</span><span>${money(i.price)}</span></div>`).join("")}
+    ${items.filter(i => i.id === "note").map(i => `<div class="warn">📝 ${esc(i.name)}</div>`).join("")}
+    <p style="font-size:19px"><b>الإجمالي: ${money(o.total)}</b></p>
+    <button data-reprint style="width:100%">🖨️ اطبع الفاتورة</button>`;
+  $("bill").hidden = false;
+}
+async function returnItem(itemId, button) {
+  const o = billNow, i = o.items.find(x => String(x.id) === itemId);
+  if (!i) return;
+  const unit = i.kg ? 1000 : 1, have = Math.round(Number(i.qty) * unit);
+  let count = have;
+  if (i.kg || have > 1) {
+    const typed = prompt(i.name + "\nعاوز ترجع كام" + (i.kg ? " جرام" : "") + "؟ (الموجود " + have + ")", have);
+    if (typed === null) return;
+    count = Number(latin(typed));
+    if (!(Number.isInteger(count) && count > 0 && count <= have)) return alert("اكتب رقم من 1 لـ " + have);
+  }
+  const qty = round3(count / unit);
+  const others = o.items.some(x => x !== i && x.id !== "note" && x.id !== "delivery");
+  const last = count === have && !others;
+  if (!confirm("ترجع " + qtyText(qty, i.kg) + " " + i.name + "؟" + (last ? "\nده آخر صنف، فالفاتورة كلها هتتمسح." : ""))) return;
+  button.disabled = true;
+  const { data, error } = await db.rpc("return_item", { p_id: String(o.id), p_item: itemId, p_qty: qty });
+  if (error) { button.disabled = false; return alert((error.code === "PGRST202" ? RETURN_HELP : "") + error.message); }
+  const value = money(i.price * qty);
+  if (data === "deleted") { $("bill").hidden = true; alert("اتمسحت فاتورة #" + o.id + " ✅\nقيمة الصنف: " + value); }
+  else { await openBill(String(o.id)); alert("اتشال ✅\nقيمة المرتجع: " + value + "\nالإجمالي الجديد: " + money(billNow.total)); }
+  afterWipe();
+}
+$("bill").onclick = e => {
+  if (e.target === $("bill") || e.target.dataset.close !== undefined) return $("bill").hidden = true;
+  if (e.target.dataset.ret !== undefined) return returnItem(e.target.dataset.ret, e.target);
+  if (e.target.dataset.reprint !== undefined) printBill(billNow);
+};
+$("owner").addEventListener("submit", e => {
+  if (e.target.dataset.find === undefined) return;
+  e.preventDefault();
+  const input = e.target.querySelector("input");
+  openBill(input.value); input.value = "";
+});
+$("owner").addEventListener("click", e => {
+  const button = e.target.closest("[data-openbtn]");
+  if (button) return openBill(button.dataset.openbtn);
+  // دوسة على أي مكان فاضي في الطلب بتفتحه
+  if (e.target.closest("button,input,label,select,a")) return;
+  const card = e.target.closest("[data-open]");
+  if (card) openBill(card.dataset.open);
+});
 
 window.onhashchange = () => { scrollTo(0, 0); route(); };
 $("goCart").onclick = () => { location.hash = "cart"; };
