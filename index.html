@@ -1346,10 +1346,18 @@ function lineResult(l) {
       <div>الربح: <b class="${c.profit < 0 ? "warn" : "price"}">${money(c.profit)}</b>${c.profit < 0 ? ' <span class="warn">⚠️ بتبيع بخسارة</span>' : ""}</div>`
       : '<span class="muted">اكتب الكمية وسعرها كلها وسعر البيع</span>');
 }
+// الصنف اللي اتعلم عليه ✓ بيتقفل في سطرين
+const doneCard = (attr, n, name, info) => `<div class="card" ${attr}="${n}" style="border:2px solid #2f9e57">
+  <div class="row"><span class="info"><b>✅ ${n + 1}. ${esc(name)}</b><br><span class="muted">${info}</span></span><button type="button" class="light" data-edit="${n}">✏️ تعديل</button></div></div>`;
+const okButton = n => `<button type="button" data-ok="${n}" aria-label="تمام" style="font-size:22px;min-width:52px">✓</button>`;
 function lineHtml(l, n) {
+  if (l.done && !badLine(l)) { const c = calc(l);
+    return `<div class="card" data-line="${n}" data-edit="${n}" style="cursor:pointer;border-bottom:3px solid #14653a">
+      <div class="row" style="align-items:flex-start"><b class="info">${n + 1}. ${esc(l.name)}</b><b style="white-space:nowrap">${money(c.total)}</b></div>
+      <div class="muted">الكمية ${esc(qtyText(c.q, l.kg))} | وقفت ${l.kg ? "الكيلو" : "الحبة"} ${money(c.unit)} | البيع ${money(c.price)} | الربح <span class="${c.profit < 0 ? "warn" : ""}">${money(c.profit)}</span></div></div>`; }
   const field = (name, label, mode = "decimal") => `<label class="muted">${label}<input data-f="${name}" data-n="${n}" inputmode="${mode}" value="${esc(l[name])}" autocomplete="off"></label>`;
   return `<div class="card" data-line="${n}">
-    <div class="row"><b>${n + 1}. ${l.id ? esc(l.name) : "🆕 صنف جديد"}</b><button type="button" class="light" data-dropbuy="${n}">✕</button></div>
+    <div class="row"><b>${n + 1}. ${l.id ? esc(l.name) : "🆕 صنف جديد"}</b>${okButton(n)}</div>
     ${l.id ? "" : `<input data-f="name" data-n="${n}" value="${esc(l.name)}" placeholder="اسم الصنف">
       <input data-f="category" data-n="${n}" value="${esc(l.category)}" list="catList" placeholder="القسم">
       <input data-f="barcode" data-n="${n}" value="${esc(l.barcode)}" placeholder="الباركود (اختياري)" inputmode="numeric">
@@ -1357,7 +1365,8 @@ function lineHtml(l, n) {
     ${field("qty", l.kg ? "الكمية كلها بالكيلو" : "الكمية كلها بالحبة", l.kg ? "decimal" : "numeric")}
     ${field("total", "اشتريت الكمية دي كلها بكام")}
     ${field("price", l.kg ? "هبيع الكيلو بكام" : "هبيع الحبة بكام")}
-    <div data-result>${lineResult(l)}</div></div>`;
+    <div data-result>${lineResult(l)}</div>
+    <button type="button" class="light" data-dropbuy="${n}" style="margin-top:8px">🗑️ شيل الصنف</button></div>`;
 }
 const lineOf = p => ({ id: String(p.id), name: p.name, kg: !!p.by_weight, barcode: p.barcode || "", category: p.category, qty: "", total: "", price: String(p.price) });
 
@@ -1384,6 +1393,7 @@ function addLine(line) {
   focusLine(buy.lines.length - 1);
 }
 function focusLine(n) {
+  if (buy.lines[n]?.done) { buy.lines[n].done = false; saveDraft(); showBuy(); }
   const card = $("buyLines").querySelector(`[data-line="${n}"]`);
   if (!card) return;
   card.scrollIntoView({ block: "center" });
@@ -1436,6 +1446,14 @@ $("buyLines").addEventListener("change", e => {
   buy.lines[n].kg = e.target.checked; saveDraft(); showBuy();
 });
 $("buyLines").onclick = e => {
+  const { ok } = e.target.dataset, edit = e.target.closest("[data-edit]")?.dataset.edit;
+  if (edit !== undefined) return focusLine(Number(edit));
+  if (ok !== undefined) {
+    const l = buy.lines[ok];
+    if (badLine(l)) return alert("كمّل بيانات الصنف الأول");
+    l.done = true; saveDraft(); showBuy();
+    return $("buyForm").scrollIntoView({ block: "center" });
+  }
   const n = e.target.dataset.dropbuy;
   if (n === undefined || !confirm("تشيل الصنف ده من الفاتورة؟")) return;
   buy.lines.splice(Number(n), 1); saveDraft(); showBuy();
@@ -1544,15 +1562,21 @@ function countTotals(list) {
 }
 function showCount() {
   // آخر صنف ضفته بيظهر فوق
-  $("countLines").innerHTML = count.lines.map((l, n) => `<div class="card" data-cline="${n}">
-    <div class="row"><b>${n + 1}. ${esc(l.name)}</b><button type="button" class="light" data-dropcount="${n}">✕</button></div>
+  $("countLines").innerHTML = count.lines.map((l, n) => {
+    if (l.done && filled(l)) { const d = diffOf(l); return doneCard("data-cline", n, l.name,
+      `عندك ${amountKg(val(l.counted), l.kg)} | ${d === null ? "أول تسجيل" : !d ? "مظبوط" : `<span class="${d < 0 ? "warn" : "price"}">${word(d)} ${amountKg(Math.abs(d), l.kg)}</span>`}`); }
+    return `<div class="card" data-cline="${n}">
+    <div class="row"><b>${n + 1}. ${esc(l.name)}</b>${okButton(n)}</div>
     <div class="muted">في التطبيق: ${l.sys === null ? "لسه متسجلش" : amountKg(l.sys, l.kg)}</div>
     <label class="muted" style="display:block">الكمية اللي عندك ${l.kg ? "بالكيلو" : "بالقطعة"}<input data-count="${n}" inputmode="decimal" value="${esc(l.counted)}" autocomplete="off"></label>
-    <div data-result>${countResult(l)}</div></div>`).reverse().join("") || '<p class="muted">امسح أول صنف هتجرده.</p>';
+    <div data-result>${countResult(l)}</div>
+    <button type="button" class="light" data-dropcount="${n}" style="margin-top:8px">🗑️ شيل الصنف</button></div>`;
+  }).reverse().join("") || '<p class="muted">امسح أول صنف هتجرده.</p>';
   showCountSum();
 }
 const showCountSum = () => $("countSum").innerHTML = countTotals(count.lines.filter(filled));
 function focusCount(n) {
+  if (count.lines[n]?.done) { count.lines[n].done = false; saveCount(); showCount(); }
   const card = $("countLines").querySelector(`[data-cline="${n}"]`);
   card?.scrollIntoView({ block: "center" });
   card?.querySelector("input").focus();
@@ -1595,6 +1619,14 @@ $("countLines").addEventListener("input", e => {
   showCountSum();
 });
 $("countLines").onclick = e => {
+  const { ok, edit } = e.target.dataset;
+  if (edit !== undefined) return focusCount(Number(edit));
+  if (ok !== undefined) {
+    const l = count.lines[ok];
+    if (!filled(l)) return alert("اكتب الكمية اللي عندك الأول");
+    l.done = true; saveCount(); showCount();
+    return $("countForm").scrollIntoView({ block: "center" });
+  }
   const n = e.target.dataset.dropcount;
   if (n === undefined || !confirm("تشيل الصنف ده من الجرد؟")) return;
   count.lines.splice(Number(n), 1); saveCount(); showCount();
