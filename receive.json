@@ -1,0 +1,13 @@
+{
+ "id": "receive",
+ "name": "استلام وتسجيل البضاعة",
+ "short_name": "استلام البضاعة",
+ "start_url": "./receive",
+ "scope": "./receive",
+ "display": "standalone",
+ "lang": "ar",
+ "dir": "rtl",
+ "background_color": "#ffffff",
+ "theme_color": "#9a4d00",
+ "icons": [{ "src": "receive.png", "sizes": "512x512", "type": "image/png" }]
+}

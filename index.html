@@ -176,6 +176,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <button id="shareBill" class="light" style="width:100%;margin-top:6px" hidden>📤 شارك آخر فاتورة</button>
     </div>
     <div id="tabBuy" hidden>
+    <div id="buyPending"></div>
     <h2>📥 إدخال فاتورة جديدة</h2>
     <div class="card">
       <input id="buySupplier" placeholder="اسم المورد (اختياري)" maxlength="80">
@@ -1553,7 +1554,8 @@ $("buySave").onclick = async () => {
 async function loadPurchases() {
   const { data, error } = await db.from("purchases").select("*").order("id", { ascending: false }).limit(30);
   if (error) { $("buyOld").innerHTML = '<p class="warn">' + BUY_HELP + "</p>"; return; }
-  $("buyOld").innerHTML = data.map(b => `<details class="card">
+  await loadPending();
+  $("buyOld").innerHTML = data.filter(b => b.status !== "review").map(b => `<details class="card">
     <summary><b>#${esc(b.id)} ${esc(b.supplier)}</b> <span class="muted">${new Date(b.created_at).toLocaleDateString("ar-EG")} | ${b.items.length} صنف | ${money(b.total_cost)}</span></summary>
     ${b.items.map(i => `<div style="padding:8px 0;border-top:1px solid #eee"><b>${esc(i.name)}</b>
       <div class="muted">${esc(qtyText(Number(i.qty), i.kg))} بـ ${money(i.total)} | وقفت ${i.kg ? "الكيلو" : "الحبة"} بـ ${money(i.total / i.qty)} | البيع ${money(i.price)}</div>
@@ -1561,6 +1563,75 @@ async function loadPurchases() {
     <p>إجمالي الشراء: <b>${money(b.total_cost)}</b><br>إجمالي البيع: <b>${money(b.total_sell)}</b><br>إجمالي الربح: <b class="price">${money(b.total_sell - b.total_cost)}</b></p></details>`).join("")
     || '<p class="muted">لسه مفيش فواتير.</p>';
 }
+
+/* فواتير موظف الاستلام: مراجعة وتعديل */
+let pending = [];
+const buyBadge = n => $("tabs").querySelector('[data-tab="Buy"]').textContent = "📥 إدخال فاتورة" + (n ? " (" + n + " 🔴)" : "");
+async function loadPending() {
+  // لو ملف receive.sql لسه ماتشغلش مفيش عمود status
+  const { data, error } = await db.from("purchases").select("*").eq("status", "review").order("id");
+  if (error) return;
+  pending = data; buyBadge(data.length);
+  $("buyPending").innerHTML = !data.length ? "" : "<h2>🔎 فواتير الموظف مستنية مراجعتك</h2>" + data.map(b => {
+    const diff = b.paper_total === null ? 0 : Math.round((b.total_cost - b.paper_total) * 100) / 100;
+    const field = (f, label, v, type = "decimal") => `<label class="muted" style="display:block">${label}<input data-r="${f}" inputmode="${type}" value="${esc(v)}" autocomplete="off"></label>`;
+    return `<details class="card" data-review="${b.id}" style="border:2px solid #d98a1f">
+      <summary><b>#${esc(b.id)} ${esc(b.supplier)}</b> <span class="muted">${new Date(b.created_at).toLocaleString("ar-EG")} | ${esc(b.by_staff)}</span></summary>
+      <p class="${diff ? "warn" : "price"}">الفاتورة الورق: ${money(b.paper_total)} | اللي اتدخل: ${money(b.total_cost)}${diff ? " | ⚠️ فرق " + money(Math.abs(diff)) : " ✅"}</p>
+      ${b.items.map(i => `<div data-item="${esc(i.id)}" style="border-top:1px solid #ddd;padding:8px 0">
+        <b>${esc(i.name)}</b>${i.new ? " 🆕" : ""}
+        ${i.new ? field("name", "اسم الصنف", i.name, "text") + field("category", "القسم", "", "text").replace("<input", '<input list="catList"') : ""}
+        ${field("qty", i.kg ? "الكمية بالكيلو" : "الكمية بالحبة", i.qty)}
+        ${field("total", "سعر شراء الكمية كلها", i.total)}
+        ${field("price", i.kg ? "سعر بيع الكيلو" : "سعر بيع الحبة", Number(i.price) || "")}
+        <div data-profit></div>
+        <label><input type="checkbox" data-remove> شيل الصنف من الفاتورة (ماوصلش أو غلط)</label></div>`).join("")}
+      <div data-totals style="border-top:2px solid #14653a;padding:8px 0;font-weight:bold"></div>
+      <button type="button" data-approve style="width:100%">✅ احفظ التعديلات واعتمد الفاتورة</button></details>`;
+  }).join("");
+  $("buyPending").querySelectorAll("[data-review]").forEach(reviewSums);
+}
+function reviewLines(card) {
+  return [...card.querySelectorAll("[data-item]")].map(el => {
+    const get = f => el.querySelector(`[data-r="${f}"]`)?.value ?? "";
+    return { el, removed: el.querySelector("[data-remove]").checked, id: el.dataset.item,
+      name: get("name").trim(), category: get("category").trim(), qty: val(get("qty")), total: val(get("total")), price: val(get("price")) };
+  });
+}
+function reviewSums(card) {
+  let cost = 0, sell = 0;
+  for (const l of reviewLines(card)) {
+    const ok = !l.removed && l.qty > 0 && l.total > 0 && l.price > 0, profit = l.qty * l.price - l.total;
+    l.el.querySelector("[data-profit]").innerHTML = ok ? `الشراء للواحد: ${money(l.total / l.qty)} | الربح: <b class="${profit < 0 ? "warn" : "price"}">${money(profit)}</b>` : "";
+    if (!l.removed) { cost += l.total || 0; sell += ok ? l.qty * l.price : 0; }
+  }
+  card.querySelector("[data-totals]").innerHTML = `إجمالي الشراء: ${money(cost)}<br>إجمالي البيع: ${money(sell)}<br>إجمالي الربح: ${money(sell ? sell - cost : 0)}`;
+}
+$("buyPending").addEventListener("input", e => { const card = e.target.closest("[data-review]"); if (card) reviewSums(card); });
+$("buyPending").addEventListener("click", async e => {
+  if (e.target.dataset.approve === undefined) return;
+  const card = e.target.closest("[data-review]"), b = pending.find(x => x.id == card.dataset.review);
+  const lines = reviewLines(card).filter(l => !l.removed);
+  const bad = lines.find(l => {
+    const old = b.items.find(i => i.id === l.id);
+    return !(l.qty > 0 && l.total > 0 && l.price > 0 && (old.kg || Number.isInteger(l.qty))) || (old.new && (!l.name || !l.category));
+  });
+  if (bad) { bad.el.scrollIntoView({ block: "center" }); return alert("كمّل بيانات الصنف ده (الكمية والشراء وسعر البيع، والجديد محتاج قسم)"); }
+  if (!confirm(lines.length ? "تعتمد الفاتورة؟" : "شيلت كل الأصناف، الفاتورة هتتمسح والكميات تتخصم. تمام؟")) return;
+  e.target.disabled = true;
+  const items = lines.map(({ id, name, category, qty, total, price }) => ({ id, name, category, qty, total, price }));
+  const { error } = await db.rpc("review_purchase", { p_id: b.id, p_items: items });
+  if (error) { e.target.disabled = false; return alert("حصلت مشكلة: " + error.message); }
+  await loadProducts(); await loadStock(); loadPurchases();
+});
+// العلامة الحمرا على زرار الفواتير من غير ما تمسح اللي بتعدله
+async function checkPending() {
+  if (document.hidden || location.hash !== "#owner" || $("panel").hidden) return;
+  const { data, error } = await db.from("purchases").select("id").eq("status", "review");
+  if (!error) buyBadge(data.length);
+}
+setInterval(checkPending, 30000);
+setTimeout(checkPending, 4000);
 
 /* الجرد: الكمية اللي على الرف مقابل اللي في التطبيق */
 const COUNT_HELP = "لازم تشغّل ملف stocktake.sql في Supabase الأول. ";

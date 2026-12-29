@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>استلام وتسجيل البضاعة</title>
+<link rel="manifest" href="receive.json">
+<link rel="icon" href="receive.png">
+<link rel="apple-touch-icon" href="receive.png">
+<meta name="theme-color" content="#9a4d00">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:#f8f5f2;color:#241d17}
+header{background:#9a4d00;color:#fff;padding:16px;text-align:center;font-size:20px;font-weight:bold}
+main{max-width:600px;margin:auto;padding:12px}
+.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px #0002}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+input:not([type=checkbox]){width:100%;padding:12px;margin:5px 0;border:1px solid #d8cfc6;border-radius:8px;font:inherit}
+input[type=checkbox]{width:22px;height:22px;vertical-align:middle}
+button{padding:12px 16px;border:0;border-radius:8px;background:#9a4d00;color:#fff;font:inherit}
+button.light{background:#f6e8da;color:#9a4d00}
+button.red{background:#b3261e}
+label{display:block;padding:4px 0}
+.muted{color:#756a60;font-size:14px}
+.warn{color:#b3261e;font-weight:bold}
+.good{color:#1f7a45;font-weight:bold}
+[hidden]{display:none!important}
+#scanner{position:fixed;inset:0;z-index:20;background:#000e;padding:20px;text-align:center}
+</style>
+</head>
+<body>
+<header>📦 استلام وتسجيل البضاعة</header>
+<main>
+  <form id="login" class="card" hidden>
+    <input name="email" type="email" placeholder="الإيميل" required>
+    <input name="password" type="password" placeholder="كلمة السر" required>
+    <button>دخول</button>
+  </form>
+  <div id="panel" hidden>
+    <button id="logout" class="light">خروج</button>
+    <p id="msg" class="warn"></p>
+    <div class="card">
+      <input id="supplier" placeholder="اسم المورد" maxlength="80">
+      <form id="addForm">
+        <input id="code" placeholder="الباركود أو اسم الصنف" autocomplete="off">
+        <button>➕ أضف</button> <button type="button" id="cam" class="light">📷 امسح بالكاميرا</button>
+      </form>
+      <div id="matches"></div>
+    </div>
+    <div id="lines"></div>
+    <div class="card">
+      <div id="sum"></div>
+      <label class="muted">إجمالي الفاتورة الورق<input id="paper" inputmode="decimal" autocomplete="off"></label>
+      <div id="diff"></div>
+    </div>
+    <button id="save" style="width:100%">✅ حفظ الفاتورة وإضافتها للمخزن</button>
+    <button id="clear" class="red" style="width:100%;margin-top:6px">امسح الفاتورة وابدأ من الأول</button>
+  </div>
+</main>
+<div id="scanner" hidden><div id="reader"></div><button id="closeScan" class="red" style="margin:12px auto">إغلاق الكاميرا</button></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="lock.js"></script>
+<script>
+const db = supabase.createClient(
+  "https://ifwskpwsvqcvpsrmnxvy.supabase.co",
+  "sb_publishable_ntWBeJKX2dUMyxqdaeUZoQ_4yvyR5XK",
+  { auth: { storageKey: "abu_receive" } }  // دخول منفصل عن دخول صاحب المحل
+);
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const latin = v => String(v).trim().replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+const num = v => Number(latin(v).replace("٫", ".").replace(",", "."));
+const money = n => Number(n || 0).toFixed(2) + " ج.م";
+const plain = t => String(t).replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").toLowerCase();
+const newRef = () => "r-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+
+let products = [], scanner = null, onCode = null;
+const empty = () => ({ ref: newRef(), supplier: "", paper: "", lines: [] });
+let draft = empty();
+try { draft = JSON.parse(localStorage.getItem("abu_receive_draft")) || draft; } catch (e) {}
+const keep = () => { try { localStorage.setItem("abu_receive_draft", JSON.stringify(draft)); } catch (e) {} };
+
+const qtyOk = l => num(l.qty) > 0 && (l.kg || Number.isInteger(num(l.qty)));
+const lineOk = l => qtyOk(l) && num(l.total) > 0 && (l.id || l.name.trim());
+const total = () => Math.round(draft.lines.reduce((t, l) => t + (lineOk(l) ? num(l.total) : 0), 0) * 100) / 100;
+const unitText = l => qtyOk(l) && num(l.total) > 0 ? (l.kg ? "الكيلو" : "الحبة") + " بـ " + money(num(l.total) / num(l.qty))
+  : !l.kg && num(l.qty) > 0 && !qtyOk(l) ? "الكمية بالحبة لازم رقم صحيح" : "";
+
+function showSum() {
+  const left = draft.lines.filter(l => !lineOk(l)).length;
+  $("sum").innerHTML = `<div class="row"><span>عدد الأصناف</span><b>${draft.lines.length}</b></div>
+    <div class="row" style="font-size:20px;padding:6px 0"><b>إجمالي اللي دخلته</b><b>${money(total())}</b></div>` +
+    (left ? `<div class="warn">فيه ${left} صنف لسه ناقص</div>` : "");
+  const paper = num(draft.paper), diff = Math.round((total() - paper) * 100) / 100;
+  $("diff").className = diff ? "warn" : "good";
+  $("diff").textContent = !(paper > 0) ? "" : !diff ? "✅ مظبوط مع الفاتورة الورق"
+    : "⚠️ فيه فرق " + money(Math.abs(diff)) + (diff > 0 ? " (اللي دخلته أكتر من الورق)" : " (اللي دخلته أقل من الورق)");
+}
+function show() {
+  $("supplier").value = draft.supplier; $("paper").value = draft.paper;
+  // آخر صنف فوق، والترقيم بترتيب الفاتورة
+  $("lines").innerHTML = draft.lines.map((l, n) => `<div class="card" data-line="${n}">
+    <div class="row"><b>${n + 1}. ${l.id ? esc(l.name) : "🆕 صنف جديد"}</b><button type="button" class="light" data-drop="${n}" aria-label="شيل الصنف">🗑️</button></div>
+    ${l.id ? "" : `<input data-f="name" value="${esc(l.name)}" placeholder="اسم الصنف">
+      <input data-f="barcode" value="${esc(l.barcode)}" placeholder="الباركود (اختياري)" inputmode="numeric">
+      <label><input type="checkbox" data-kg ${l.kg ? "checked" : ""}> بيتباع بالوزن</label>`}
+    <label class="muted">${l.kg ? "الكمية كلها بالكيلو" : "الكمية كلها بالحبة"}<input data-f="qty" value="${esc(l.qty)}" inputmode="decimal" autocomplete="off"></label>
+    <label class="muted">سعر شراء الكمية كلها<input data-f="total" value="${esc(l.total)}" inputmode="decimal" autocomplete="off"></label>
+    <div class="muted" data-unit>${unitText(l)}</div></div>`).reverse().join("") || '<p class="muted">امسح أول صنف في الفاتورة.</p>';
+  showSum();
+}
+function focusLine(n) {
+  const card = $("lines").querySelector(`[data-line="${n}"]`);
+  card?.scrollIntoView({ block: "center" });
+  card?.querySelector(draft.lines[n].id || draft.lines[n].name ? '[data-f="qty"]' : '[data-f="name"]').focus();
+}
+function addLine(line) {
+  let n = line.id ? draft.lines.findIndex(l => l.id === line.id)
+    : line.barcode ? draft.lines.findIndex(l => !l.id && latin(l.barcode) === line.barcode) : -1;
+  if (n < 0) { n = draft.lines.push(line) - 1; keep(); show(); }
+  $("matches").innerHTML = ""; $("code").value = "";
+  focusLine(n);
+}
+const lineOf = p => ({ id: p.id, name: p.name, kg: p.kg, barcode: p.barcode, qty: "", total: "" });
+const newLine = (name, barcode) => ({ id: "", name, barcode, kg: false, qty: "", total: "" });
+
+async function loadProducts() {
+  const { data, error } = await db.rpc("receive_products");
+  $("msg").textContent = error ? (error.code === "PGRST202" ? "لازم تشغّل ملف receive.sql في Supabase الأول" : error.message) : "";
+  if (!error) products = data;
+  return !error;
+}
+async function find(text) {
+  const t = latin(text);
+  $("matches").innerHTML = "";
+  if (!t) return;
+  const isCode = /^\d{6,}$/.test(t);
+  let exact = products.find(p => p.barcode === t);
+  // ممكن يكون اتسجل من شوية، نحدّث القايمة قبل ما نعتبره جديد
+  if (!exact && isCode) { if (!await loadProducts()) return; exact = products.find(p => p.barcode === t); }
+  if (exact) return addLine(lineOf(exact));
+  if (isCode) return addLine(newLine("", t));
+  const list = products.filter(p => plain(p.name).includes(plain(t))).slice(0, 8);
+  $("matches").innerHTML = list.map(p => `<button type="button" class="light" data-pick="${esc(p.id)}">${esc(p.name)}</button> `).join("")
+    + `<button type="button" data-new>🆕 صنف جديد: ${esc(text.trim())}</button>`;
+}
+$("addForm").onsubmit = e => { e.preventDefault(); find($("code").value); };
+$("matches").onclick = e => {
+  if (e.target.dataset.new !== undefined) return addLine(newLine($("code").value.trim(), ""));
+  const p = products.find(x => x.id === e.target.dataset.pick);
+  if (p) addLine(lineOf(p));
+};
+$("lines").oninput = e => {
+  const f = e.target.dataset.f;
+  if (!f) return;
+  const card = e.target.closest("[data-line]"), l = draft.lines[card.dataset.line];
+  l[f] = e.target.value;
+  card.querySelector("[data-unit]").textContent = unitText(l);
+  keep(); showSum();
+};
+$("lines").onchange = e => {
+  if (e.target.dataset.kg === undefined) return;
+  draft.lines[e.target.closest("[data-line]").dataset.line].kg = e.target.checked; keep(); show();
+};
+$("lines").onclick = e => {
+  const n = e.target.dataset.drop;
+  if (n === undefined || !confirm("تشيل الصنف ده؟")) return;
+  draft.lines.splice(Number(n), 1); keep(); show();
+};
+$("supplier").oninput = e => { draft.supplier = e.target.value; keep(); };
+$("paper").oninput = e => { draft.paper = e.target.value; keep(); showSum(); };
+function reset() { draft = empty(); keep(); $("matches").innerHTML = ""; show(); }
+$("clear").onclick = () => { if (confirm("تمسح الفاتورة دي كلها؟")) reset(); };
+
+$("save").onclick = async () => {
+  if (!draft.lines.length) return alert("الفاتورة فاضية");
+  const bad = draft.lines.findIndex(l => !lineOk(l));
+  if (bad >= 0) { focusLine(bad); return alert("كمّل بيانات الصنف رقم " + (bad + 1)); }
+  const paper = num(draft.paper);
+  if (!(paper > 0)) { $("paper").focus(); return alert("اكتب إجمالي الفاتورة الورق"); }
+  const same = Math.abs(total() - paper) < 0.005;
+  if (!confirm(same ? "الفاتورة مظبوطة ✅ تحفظها؟" : "⚠️ فيه فرق عن الفاتورة الورق. متأكد إنك عاوز تحفظها كده؟")) return;
+  $("save").disabled = true;
+  const items = draft.lines.map(l => ({ id: l.id, name: l.name.trim(), kg: l.kg, barcode: latin(l.barcode), qty: num(l.qty), total: num(l.total) }));
+  const { data, error } = await db.rpc("add_receipt", { p_ref: draft.ref, p_supplier: draft.supplier, p_items: items, p_paper: paper });
+  $("save").disabled = false;
+  if (error) return alert("ماتحفظتش: " + error.message);
+  reset(); loadProducts();
+  alert("اتحفظت الفاتورة #" + data + " ودخلت المخزن ✅");
+};
+
+async function scan() {
+  if (!window.Html5Qrcode) {
+    const ok = await new Promise(r => {
+      const el = document.createElement("script");
+      el.src = "https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js";
+      el.onload = () => r(true); el.onerror = () => r(false);
+      document.head.appendChild(el);
+    });
+    if (!ok) return alert("مقدرناش نفتح قارئ الباركود، اتأكد من النت");
+  }
+  onCode = find; $("scanner").hidden = false;
+  scanner = new Html5Qrcode("reader");
+  try {
+    await scanner.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 250, height: 150 } }, code => {
+      if (!onCode) return;
+      const f = onCode; onCode = null;
+      navigator.vibrate?.(100); stopScan(); f(code);
+    });
+  } catch (e) { stopScan(); alert("اسمح للموقع يستخدم الكاميرا"); }
+}
+async function stopScan() {
+  $("scanner").hidden = true; onCode = null;
+  const c = scanner; scanner = null;
+  try { await c?.stop(); c?.clear(); } catch (e) {}
+}
+$("cam").onclick = scan;
+$("closeScan").onclick = stopScan;
+
+async function start() {
+  const { data } = await db.auth.getSession();
+  $("login").hidden = !!data.session;
+  if (data.session) await abuLock("receive", async () => { await db.auth.signOut(); });
+  $("panel").hidden = !data.session;
+  if (data.session) { show(); loadProducts(); }
+}
+$("login").onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  const { error } = await db.auth.signInWithPassword({ email: f.elements.email.value.trim(), password: f.elements.password.value });
+  if (error) return alert("الإيميل أو كلمة السر غلط");
+  f.reset(); abuLockPassed("receive"); start();
+};
+$("logout").onclick = async () => { abuLockClear("receive"); await db.auth.signOut(); products = []; start(); };
+start();
+</script>
+</body>
+</html>
