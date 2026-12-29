@@ -185,7 +185,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <div id="buyLines"></div>
     <datalist id="catList"></datalist>
     <div id="buySum" class="card"></div>
-    <button id="buySave" style="width:100%">✅ حفظ الفاتورة وإضافتها للمخزن</button>
+    <button id="buyReview" style="width:100%">🧾 راجع الفاتورة قبل الحفظ</button>
     <button id="buyClear" class="red" style="width:100%;margin-top:6px">امسح الفاتورة وابدأ من الأول</button>
     <h2>🗃️ فواتير المشتريات</h2>
     <div id="buyOld"></div>
@@ -229,6 +229,14 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
 
 <div id="bill" hidden style="position:fixed;inset:0;z-index:15;background:#000a;overflow-y:auto;padding:12px"><div id="billBody" class="card" style="max-width:600px;margin:auto"></div></div>
 <div id="receipt"></div>
+<div id="buyView" hidden style="position:fixed;inset:0;z-index:15;background:#000a;overflow-y:auto;padding:8px"><div class="card" style="max-width:600px;margin:auto">
+  <b style="font-size:19px">🧾 مراجعة الفاتورة</b>
+  <div id="buyViewBody"></div>
+  <label class="muted" style="display:block">إجمالي الفاتورة الورق (اختياري)<input id="buyPaper" inputmode="decimal" autocomplete="off" placeholder="اكتبه وأنا أقارنه"></label>
+  <div id="buyDiff" style="font-weight:bold;margin-bottom:8px"></div>
+  <button id="buySave" style="width:100%">✅ حفظ الفاتورة وإضافتها للمخزن</button>
+  <button id="buyBack" class="light" style="width:100%;margin-top:6px">✏️ رجوع للتعديل</button>
+</div></div>
 <div id="buyOne" hidden style="position:fixed;inset:0;z-index:15;background:#000a;overflow-y:auto;padding:12px"><div style="max-width:600px;margin:auto"><div id="buyOneBody"></div>
   <button id="buyOneSave" style="width:100%">✅ إضافة للمخزن</button>
   <button id="buyOneClose" class="light" style="width:100%;margin-top:6px">إلغاء</button></div></div>
@@ -851,7 +859,7 @@ async function route() {
   $("owner").hidden = !owner;
   $("nav").hidden = owner;
   document.querySelector("header h1").textContent = owner ? "👤 لوحة صاحب المحل" : "🛒 سوبر ماركت ابوالنجا";
-  if (!owner) { abuLockClose(); $("bill").hidden = true; $("buyOne").hidden = true; return; }
+  if (!owner) { abuLockClose(); $("bill").hidden = true; $("buyOne").hidden = true; $("buyView").hidden = true; return; }
   const { data } = await db.auth.getSession();
   $("loginForm").hidden = !!data.session;
   if (!data.session) $("panel").hidden = true;
@@ -1437,16 +1445,41 @@ async function sendPurchase(ref, supplier, lines) {
 }
 const badLine = l => !calc(l).ok || (!l.id && (!l.name.trim() || !l.category.trim()));
 
-$("buySave").onclick = async () => {
+const buyTotal = () => Math.round(buy.lines.reduce((t, l) => t + calc(l).total, 0) * 100) / 100;
+// المراجعة بنفس ترتيب الإدخال، عشان تتقارن بالفاتورة الورق
+$("buyReview").onclick = () => {
   if (!buy.lines.length) return alert("الفاتورة فاضية");
   const n = buy.lines.findIndex(badLine);
   if (n >= 0) { focusLine(n); return alert("كمّل بيانات الصنف رقم " + (n + 1)); }
-  const total = buy.lines.reduce((t, l) => t + calc(l).total, 0);
-  if (!confirm("تحفظ الفاتورة؟\n" + buy.lines.length + " صنف - " + money(total))) return;
+  const all = buy.lines.map(calc), sell = all.reduce((t, c) => t + c.sell, 0);
+  const row = (a, b) => `<div class="row" style="padding:3px 0"><span>${a}</span><b>${b}</b></div>`;
+  $("buyViewBody").innerHTML = `<div class="muted">${esc(buy.supplier)}</div>` +
+    buy.lines.map((l, i) => { const c = all[i]; return `<div data-goline="${i}" style="padding:8px 0;border-top:1px solid #ddd;cursor:pointer">
+      <div class="row" style="align-items:flex-start"><b class="info">${i + 1}. ${esc(l.name)}</b><b style="white-space:nowrap">${money(c.total)}</b></div>
+      <div class="muted">الكمية ${esc(qtyText(c.q, l.kg))} | وقفت ${l.kg ? "الكيلو" : "الحبة"} ${money(c.unit)} | البيع ${money(c.price)} | الربح <span class="${c.profit < 0 ? "warn" : ""}">${money(c.profit)}</span></div></div>`; }).join("") +
+    `<div style="border-top:2px solid #14653a;padding-top:8px">${row("عدد الأصناف", buy.lines.length)}
+      <div class="row" style="font-size:20px;padding:6px 0"><b>إجمالي شراء الفاتورة</b><b>${money(buyTotal())}</b></div>
+      ${row("إجمالي البيع", money(sell))}${row("إجمالي الربح", money(sell - buyTotal()))}</div>`;
+  $("buyPaper").value = ""; $("buyDiff").textContent = "";
+  $("buyView").hidden = false; $("buyView").scrollTop = 0;
+};
+$("buyPaper").oninput = e => {
+  const paper = val(e.target.value), diff = Math.round((buyTotal() - paper) * 100) / 100;
+  $("buyDiff").className = diff ? "warn" : "price";
+  $("buyDiff").textContent = !(paper > 0) ? "" : !diff ? "✅ الفاتورة مظبوطة"
+    : "⚠️ فيه فرق " + money(Math.abs(diff)) + (diff > 0 ? " (اللي دخلته أكتر من الورق)" : " (اللي دخلته أقل من الورق)");
+};
+$("buyBack").onclick = () => $("buyView").hidden = true;
+$("buyViewBody").onclick = e => {
+  const row = e.target.closest("[data-goline]");
+  if (row) { $("buyView").hidden = true; focusLine(Number(row.dataset.goline)); }
+};
+$("buySave").onclick = async () => {
   $("buySave").disabled = true;
   const id = await sendPurchase(buy.ref, buy.supplier, buy.lines);
   $("buySave").disabled = false;
   if (id === null) return;
+  $("buyView").hidden = true;
   resetBuy(); loadPurchases();
   alert("اتحفظت فاتورة المشتريات #" + id + " ✅");
 };
