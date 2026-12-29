@@ -127,6 +127,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
       <button data-tab="Items" class="light" style="flex:1">🏷️ الأصناف</button>
       <button data-tab="Stock" class="light" style="flex:1">🏬 المخزن</button>
       <button data-tab="Count" class="light" style="flex:1">📋 الجرد</button>
+      <button data-tab="Expenses" class="light" style="flex:1">💸 المصاريف</button>
       <button data-tab="Cats" class="light" style="flex:1">🗂️ الأقسام</button>
       <button data-tab="Settings" class="light" style="flex:1">🚚 التوصيل</button>
       <button data-tab="Report" class="light" style="flex:1">📊 التقرير</button>
@@ -206,6 +207,20 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <button id="countClear" class="red" style="width:100%;margin-top:6px">امسح الجرد وابدأ من الأول</button>
     <h2>🗃️ الجرد اللي فات</h2>
     <div id="countOld"></div>
+    </div>
+    <div id="tabExpenses" hidden>
+    <h2>💸 مصاريف المحل</h2>
+    <form id="expenseForm" class="card">
+      <select id="expKind"><option value="salary">👷 موظفين (مرتبات وسلف)</option><option value="waste">🗑️ هوالك (بضاعة تالفة)</option><option value="other">🧾 مصروفات (كهربا، إيجار...)</option></select>
+      <input id="expName" autocomplete="off" maxlength="120">
+      <button type="button" id="camExpense" class="light" hidden>📷 امسح بالكاميرا</button>
+      <div id="expMatches"></div>
+      <input id="expValue" inputmode="decimal" autocomplete="off">
+      <button id="expSave" style="width:100%">✅ سجّل المصروف</button>
+    </form>
+    <div id="expPeriod" style="display:flex;gap:6px;margin-bottom:8px"></div>
+    <div id="expSum" class="card"></div>
+    <div id="expList"></div>
     </div>
     <div id="tabStock" hidden>
     <div id="stockSum" class="card"></div>
@@ -906,6 +921,7 @@ $("tabs").onclick = e => {
   if (tab === "Report") loadReport();
   if (tab === "Buy") { showBuy(); loadPurchases(); }
   if (tab === "Count") { showCount(); loadCounts(); }
+  if (tab === "Expenses") { showExpenseForm(); loadExpenses(); }
   if (tab === "Chat") { chat.load(); chat.bottom(); }
 };
 const chat = makeChat(db, $("tabChat"), {
@@ -1032,6 +1048,11 @@ async function loadReport() {
     cost += r.cost * r.qty; profit += value - r.cost * r.qty;
   }
   const line = (label, v) => `<div class="row" style="padding:4px 0"><span>${label}</span><b>${money(v)}</b></div>`;
+  const spent = await fetchAll(() => db.from("expenses").select("*").gte("spent_at", from.toISOString()).order("id"));
+  const exp = expenseSums(spent.data || []);
+  const expCard = spent.error ? "" : `<div class="card">${line("👷 موظفين", exp.salary)}${line("🗑️ هوالك", exp.waste)}${line("🧾 مصروفات", exp.other)}
+    ${line("إجمالي مصاريف المحل", exp.total)}<hr><div class="row" style="font-size:19px"><b>صافي الربح</b><b class="${profit + delivery - exp.total < 0 ? "warn" : "price"}">${money(profit + delivery - exp.total)}</b></div>
+    <div class="muted">الربح + التوصيل − المصاريف</div></div>`;
   const rows = Object.values(per).sort((a, b) => b.profit - a.profit);
   $("report").innerHTML = `<div style="display:flex;gap:6px;margin-bottom:8px">${[["day", "النهارده"], ["month", "الشهر ده"], ["all", "الكل"]]
       .map(([k, t]) => `<button data-period="${k}" class="${k === period ? "" : "light"}" style="flex:1">${t}</button>`).join("")}</div>
@@ -1039,6 +1060,7 @@ async function loadReport() {
     <div class="card">${line("مبيعات الأصناف", goods)}${line("دخل التوصيل", delivery)}${line("إجمالي الداخل", goods + delivery)}<hr>
       ${line("تكلفة البضاعة بالجملة", cost)}${line("ربح الأصناف", profit)}${line("الربح + التوصيل", profit + delivery)}
       ${unknown ? `<div class="warn">فيه مبيعات بـ ${money(unknown)} من غير سعر جملة، مش محسوبة في الربح</div>` : ""}</div>
+    ${expCard}
     <h2>🧾 الفواتير</h2>
     <div class="card"><div class="row" style="padding:4px 0"><span>عدد الفواتير</span><b>${all.length}</b></div>
       ${line("إجمالي الفواتير", billsSum(all))}${counter.error ? "" : `<hr>${line("فواتير الكاشير (" + cash.length + ")", billsSum(cash))}${line("فواتير الطلبات (" + online.length + ")", billsSum(online))}`}${billList}</div>
@@ -1311,7 +1333,8 @@ async function backup(what) {
   const all = { made_at: new Date().toISOString(), products: items, inventory: stock,
     settings: await readAll("settings", "id"), orders: await readAll("orders", "id"), sales: await readAll("sales", "id"),
     purchases: await readAll("purchases", "id").catch(() => []),
-    stocktakes: await readAll("stocktakes", "id").catch(() => []) };
+    stocktakes: await readAll("stocktakes", "id").catch(() => []),
+    expenses: await readAll("expenses", "id").catch(() => []) };
   download("abuelnaga-backup-" + day + ".json", "application/json", JSON.stringify(all));
   store("abu_backup_at", all.made_at);
   showBackupDate();
@@ -1673,6 +1696,85 @@ async function loadCounts() {
       <div style="border-top:2px solid #14653a;padding-top:6px">${countTotals(list)}</div></details>`;
   }).join("") || '<p class="muted">لسه مفيش جرد.</p>';
 }
+
+/* مصاريف المحل */
+const EXPENSE_HELP = "لازم تشغّل ملف expenses.sql في Supabase الأول. ";
+const KINDS = { salary: "👷 موظفين", waste: "🗑️ هوالك", other: "🧾 مصروفات" };
+let expRef = newRef(), expItem = null, expPeriod = "month";
+function expenseSums(list) {
+  const t = { salary: 0, waste: 0, other: 0, total: 0 };
+  for (const e of list) { t[e.kind] += Number(e.amount); t.total += Number(e.amount); }
+  return t;
+}
+function showExpenseForm() {
+  const kind = $("expKind").value, waste = kind === "waste";
+  expItem = null; $("expName").value = ""; $("expValue").value = ""; $("expMatches").innerHTML = "";
+  $("camExpense").hidden = !waste;
+  $("expName").placeholder = waste ? "الباركود أو اسم الصنف التالف" : kind === "salary" ? "اسم الموظف" : "المصروف ده إيه؟";
+  $("expValue").placeholder = waste ? "الكمية التالفة" : "المبلغ (ج.م)";
+}
+$("expKind").onchange = showExpenseForm;
+function pickExpense(p) {
+  expItem = p; $("expName").value = p.name; $("expValue").placeholder = "الكمية التالفة " + (p.by_weight ? "بالكيلو" : "بالقطعة");
+  const cost = Number(inventory[p.id]?.cost) || 0;
+  $("expMatches").innerHTML = `<p class="${cost ? "muted" : "warn"}">✅ ${esc(p.name)} - ${cost ? "سعر الجملة " + money(cost) : "مالوش سعر جملة، قيمته هتتحسب صفر"}</p>`;
+  $("expValue").focus();
+}
+function findExpense(text) {
+  const t = latin(text);
+  expItem = null; $("expMatches").innerHTML = "";
+  if (!t) return;
+  const exact = products.find(p => p.barcode === t);
+  if (exact) return pickExpense(exact);
+  const list = products.filter(p => plain(p.name).includes(plain(t))).slice(0, 8);
+  $("expMatches").innerHTML = list.map(p => `<button type="button" class="light" data-pickexp="${p.id}">${esc(p.name)}</button> `).join("")
+    || '<p class="warn">مفيش صنف بالباركود أو الاسم ده.</p>';
+}
+$("expName").oninput = () => { if ($("expKind").value === "waste") findExpense($("expName").value); };
+$("camExpense").onclick = () => scan(code => { $("expName").value = code; findExpense(code); });
+$("expMatches").onclick = e => {
+  const p = products.find(x => x.id == e.target.dataset.pickexp);
+  if (p) pickExpense(p);
+};
+$("expenseForm").onsubmit = async e => {
+  e.preventDefault();
+  const kind = $("expKind").value, waste = kind === "waste", name = $("expName").value.trim();
+  const value = num($("expValue").value.replace(",", "."));
+  if (waste && !expItem) return alert("اختار الصنف التالف الأول");
+  if (!waste && !name) return alert(kind === "salary" ? "اكتب اسم الموظف" : "اكتب المصروف ده إيه");
+  if (!(value > 0) || (waste && !expItem.by_weight && !Number.isInteger(value))) return alert(waste ? "اكتب كمية صحيحة" : "اكتب مبلغ صحيح");
+  $("expSave").disabled = true;
+  const { error } = await db.rpc("add_expense", { p_ref: expRef, p_kind: kind, p_name: name,
+    p_amount: waste ? null : value, p_product: waste ? String(expItem.id) : null, p_qty: waste ? value : null });
+  $("expSave").disabled = false;
+  if (error) return alert((error.code === "PGRST202" ? EXPENSE_HELP : "حصلت مشكلة: ") + error.message);
+  expRef = newRef(); showExpenseForm(); loadExpenses(); loadStock();
+  alert("اتسجل ✅");
+};
+async function loadExpenses() {
+  const now = new Date();
+  const from = expPeriod === "day" ? new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    : expPeriod === "month" ? new Date(now.getFullYear(), now.getMonth(), 1) : new Date(0);
+  $("expPeriod").innerHTML = [["day", "النهارده"], ["month", "الشهر ده"], ["all", "الكل"]]
+    .map(([k, t]) => `<button type="button" data-expperiod="${k}" class="${k === expPeriod ? "" : "light"}" style="flex:1">${t}</button>`).join("");
+  const { data, error } = await fetchAll(() => db.from("expenses").select("*").gte("spent_at", from.toISOString()).order("id", { ascending: false }));
+  if (error) { $("expSum").innerHTML = '<p class="warn">' + EXPENSE_HELP + "</p>"; $("expList").innerHTML = ""; return; }
+  const t = expenseSums(data);
+  const row = (a, b) => `<div class="row" style="padding:4px 0"><span>${a}</span><b>${money(b)}</b></div>`;
+  $("expSum").innerHTML = row(KINDS.salary, t.salary) + row(KINDS.waste, t.waste) + row(KINDS.other, t.other) +
+    `<hr><div class="row" style="font-size:19px"><b>الإجمالي</b><b>${money(t.total)}</b></div>`;
+  $("expList").innerHTML = data.map(x => `<div class="card"><div class="row"><b class="info">${esc(x.name)}</b><b>${money(x.amount)}</b></div>
+    <div class="row"><span class="muted">${KINDS[x.kind]}${x.qty ? " | " + esc(qtyText(Number(x.qty), x.kg)) : ""} | ${new Date(x.spent_at).toLocaleDateString("ar-EG")}</span>
+    <button type="button" class="red" data-delexp="${x.id}">امسح</button></div></div>`).join("") || '<p class="muted">مفيش مصاريف.</p>';
+}
+$("tabExpenses").addEventListener("click", async e => {
+  const { expperiod, delexp } = e.target.dataset;
+  if (expperiod) { expPeriod = expperiod; return loadExpenses(); }
+  if (!delexp || !confirm("تمسح المصروف ده؟ لو هالك الكمية هترجع للمخزن.")) return;
+  const { error } = await db.rpc("delete_expense", { p_id: Number(delexp) });
+  if (error) return alert(error.message);
+  loadExpenses(); loadStock();
+});
 
 window.onhashchange = () => { scrollTo(0, 0); route(); };
 $("goCart").onclick = () => { location.hash = "cart"; };
