@@ -126,6 +126,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
       <button data-tab="Buy" class="light" style="flex:1">📥 إدخال فاتورة</button>
       <button data-tab="Items" class="light" style="flex:1">🏷️ الأصناف</button>
       <button data-tab="Stock" class="light" style="flex:1">🏬 المخزن</button>
+      <button data-tab="Count" class="light" style="flex:1">📋 الجرد</button>
       <button data-tab="Cats" class="light" style="flex:1">🗂️ الأقسام</button>
       <button data-tab="Settings" class="light" style="flex:1">🚚 التوصيل</button>
       <button data-tab="Report" class="light" style="flex:1">📊 التقرير</button>
@@ -189,6 +190,22 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <button id="buyClear" class="red" style="width:100%;margin-top:6px">امسح الفاتورة وابدأ من الأول</button>
     <h2>🗃️ فواتير المشتريات</h2>
     <div id="buyOld"></div>
+    </div>
+    <div id="tabCount" hidden>
+    <h2>📋 الجرد</h2>
+    <div class="card">
+      <form id="countForm">
+        <input id="countCode" placeholder="الباركود أو اسم الصنف" autocomplete="off">
+        <button>➕ أضف</button> <button type="button" id="camCount" class="light">📷 امسح بالكاميرا</button>
+      </form>
+      <div id="countMatches"></div>
+    </div>
+    <div id="countLines"></div>
+    <div id="countSum" class="card"></div>
+    <button id="countSave" style="width:100%">✅ اعتمد الجرد وعدّل المخزن</button>
+    <button id="countClear" class="red" style="width:100%;margin-top:6px">امسح الجرد وابدأ من الأول</button>
+    <h2>🗃️ الجرد اللي فات</h2>
+    <div id="countOld"></div>
     </div>
     <div id="tabStock" hidden>
     <div id="stockSum" class="card"></div>
@@ -888,6 +905,7 @@ $("tabs").onclick = e => {
   }
   if (tab === "Report") loadReport();
   if (tab === "Buy") { showBuy(); loadPurchases(); }
+  if (tab === "Count") { showCount(); loadCounts(); }
   if (tab === "Chat") { chat.load(); chat.bottom(); }
 };
 const chat = makeChat(db, $("tabChat"), {
@@ -1292,7 +1310,8 @@ async function backup(what) {
   }
   const all = { made_at: new Date().toISOString(), products: items, inventory: stock,
     settings: await readAll("settings", "id"), orders: await readAll("orders", "id"), sales: await readAll("sales", "id"),
-    purchases: await readAll("purchases", "id").catch(() => []) };
+    purchases: await readAll("purchases", "id").catch(() => []),
+    stocktakes: await readAll("stocktakes", "id").catch(() => []) };
   download("abuelnaga-backup-" + day + ".json", "application/json", JSON.stringify(all));
   store("abu_backup_at", all.made_at);
   showBackupDate();
@@ -1483,6 +1502,128 @@ async function loadPurchases() {
       <div>الربح: <b class="price">${money(i.qty * i.price - i.total)}</b></div></div>`).join("")}
     <p>إجمالي الشراء: <b>${money(b.total_cost)}</b><br>إجمالي البيع: <b>${money(b.total_sell)}</b><br>إجمالي الربح: <b class="price">${money(b.total_sell - b.total_cost)}</b></p></details>`).join("")
     || '<p class="muted">لسه مفيش فواتير.</p>';
+}
+
+/* الجرد: الكمية اللي على الرف مقابل اللي في التطبيق */
+const COUNT_HELP = "لازم تشغّل ملف stocktake.sql في Supabase الأول. ";
+let count = store("abu_count") || { ref: newRef(), lines: [] };
+const saveCount = () => store("abu_count", count);
+const filled = l => String(l.counted).trim() !== "" && val(l.counted) >= 0 && (l.kg || Number.isInteger(val(l.counted)));
+// الفرق: موجب = زيادة، سالب = عجز
+const diffOf = l => l.sys === null ? null : round3(val(l.counted) - l.sys);
+const word = d => d > 0 ? "زيادة" : "عجز";
+const amountKg = (q, kg) => round3(q) + (kg ? " كجم" : " قطعة");
+function countResult(l) {
+  if (String(l.counted).trim() === "") return '<span class="muted">اكتب الكمية اللي عندك</span>';
+  if (!filled(l)) return '<span class="warn">اكتب رقم صحيح</span>';
+  const d = diffOf(l);
+  if (d === null) return '<span class="muted">الصنف مالوش كمية مسجلة، هتتسجل أول مرة</span>';
+  if (!d) return '<b class="price">✅ مظبوط</b>';
+  const n = Math.abs(d), cls = d < 0 ? "warn" : "price";
+  return `<div class="${cls}" style="font-weight:bold">${word(d)} ${amountKg(n, l.kg)}</div>
+    <div>بسعر الجملة: <b class="${cls}">${l.cost ? money(n * l.cost) : "مش متسجل"}</b></div>
+    <div>بسعر البيع: <b class="${cls}">${money(n * l.price)}</b></div>`;
+}
+function countTotals(list) {
+  const t = { less: 0, lessSell: 0, more: 0, moreSell: 0, unknown: 0 };
+  for (const l of list) {
+    const d = diffOf(l);
+    if (!d) continue;
+    if (!l.cost) t.unknown++;
+    const k = d < 0 ? "less" : "more";
+    t[k] += Math.abs(d) * (l.cost || 0); t[k + "Sell"] += Math.abs(d) * l.price;
+  }
+  const row = (a, b, cls = "") => `<div class="row" style="padding:4px 0"><span>${a}</span><b class="${cls}">${b}</b></div>`;
+  const net = t.more - t.less, netSell = t.moreSell - t.lessSell;
+  const signed = v => Math.abs(v) < 0.005 ? money(0) : word(v) + " " + money(Math.abs(v));
+  return row("عدد الأصناف", list.length) +
+    row("إجمالي العجز بالجملة", money(t.less), "warn") + row("إجمالي العجز بالبيع", money(t.lessSell), "warn") +
+    row("إجمالي الزيادة بالجملة", money(t.more), "price") + row("إجمالي الزيادة بالبيع", money(t.moreSell), "price") +
+    "<hr>" + row("الصافي بالجملة", signed(net), net < 0 ? "warn" : "price") + row("الصافي بالبيع", signed(netSell), netSell < 0 ? "warn" : "price") +
+    (t.unknown ? `<div class="warn">${t.unknown} صنف من غير سعر جملة، مش محسوب في إجماليات الجملة</div>` : "");
+}
+function showCount() {
+  // آخر صنف ضفته بيظهر فوق
+  $("countLines").innerHTML = count.lines.map((l, n) => `<div class="card" data-cline="${n}">
+    <div class="row"><b>${n + 1}. ${esc(l.name)}</b><button type="button" class="light" data-dropcount="${n}">✕</button></div>
+    <div class="muted">في التطبيق: ${l.sys === null ? "لسه متسجلش" : amountKg(l.sys, l.kg)}</div>
+    <label class="muted" style="display:block">الكمية اللي عندك ${l.kg ? "بالكيلو" : "بالقطعة"}<input data-count="${n}" inputmode="decimal" value="${esc(l.counted)}" autocomplete="off"></label>
+    <div data-result>${countResult(l)}</div></div>`).reverse().join("") || '<p class="muted">امسح أول صنف هتجرده.</p>';
+  showCountSum();
+}
+const showCountSum = () => $("countSum").innerHTML = countTotals(count.lines.filter(filled));
+function focusCount(n) {
+  const card = $("countLines").querySelector(`[data-cline="${n}"]`);
+  card?.scrollIntoView({ block: "center" });
+  card?.querySelector("input").focus();
+}
+async function addCount(p) {
+  $("countMatches").innerHTML = ""; $("countCode").value = "";
+  let n = count.lines.findIndex(l => l.id === String(p.id));
+  if (n < 0) {
+    // الكمية في التطبيق دلوقتي، وقت العد
+    if (!(await loadStock())) return;
+    const v = inventory[p.id];
+    n = count.lines.findIndex(l => l.id === String(p.id));
+    if (n < 0) n = count.lines.push({ id: String(p.id), name: p.name, kg: !!p.by_weight, price: Number(p.price),
+      cost: Number(v?.cost) || 0, sys: v && v.stock !== null ? Number(v.stock) : null, counted: "" }) - 1;
+    saveCount(); showCount();
+  }
+  focusCount(n);
+}
+function findCount(text) {
+  const t = latin(text);
+  $("countMatches").innerHTML = "";
+  if (!t) return;
+  const exact = products.find(p => p.barcode === t);
+  if (exact) return addCount(exact);
+  const list = products.filter(p => plain(p.name).includes(plain(t))).slice(0, 8);
+  $("countMatches").innerHTML = list.map(p => `<button type="button" class="light" data-pickcount="${p.id}">${esc(p.name)}</button> `).join("")
+    || '<p class="warn">مفيش صنف بالباركود أو الاسم ده.</p>';
+}
+$("countForm").onsubmit = e => { e.preventDefault(); findCount($("countCode").value); };
+$("camCount").onclick = () => scan(findCount);
+$("countMatches").onclick = e => {
+  const p = products.find(x => x.id == e.target.dataset.pickcount);
+  if (p) addCount(p);
+};
+$("countLines").addEventListener("input", e => {
+  const n = e.target.dataset.count;
+  if (n === undefined) return;
+  count.lines[n].counted = e.target.value; saveCount();
+  e.target.closest("[data-cline]").querySelector("[data-result]").innerHTML = countResult(count.lines[n]);
+  showCountSum();
+});
+$("countLines").onclick = e => {
+  const n = e.target.dataset.dropcount;
+  if (n === undefined || !confirm("تشيل الصنف ده من الجرد؟")) return;
+  count.lines.splice(Number(n), 1); saveCount(); showCount();
+};
+function resetCount() { count = { ref: newRef(), lines: [] }; saveCount(); $("countMatches").innerHTML = ""; showCount(); }
+$("countClear").onclick = () => { if (confirm("تمسح الجرد اللي بتعمله؟")) resetCount(); };
+$("countSave").onclick = async () => {
+  if (!count.lines.length) return alert("مفيش أصناف في الجرد");
+  const n = count.lines.findIndex(l => !filled(l));
+  if (n >= 0) { focusCount(n); return alert("اكتب الكمية الصح للصنف رقم " + (n + 1)); }
+  if (!confirm("تعتمد الجرد؟ كميات " + count.lines.length + " صنف في المخزن هتتعدل على اللي كتبته.")) return;
+  $("countSave").disabled = true;
+  const { data, error } = await db.rpc("add_stocktake", { p_ref: count.ref,
+    p_items: count.lines.map(l => ({ id: l.id, name: l.name, sys: l.sys, counted: val(l.counted) })) });
+  $("countSave").disabled = false;
+  if (error) return alert((error.code === "PGRST202" ? COUNT_HELP : "حصلت مشكلة: ") + error.message);
+  resetCount(); await loadStock(); loadCounts();
+  alert("اتحفظ الجرد #" + data + " ✅");
+};
+async function loadCounts() {
+  const { data, error } = await db.from("stocktakes").select("*").order("id", { ascending: false }).limit(20);
+  if (error) { $("countOld").innerHTML = '<p class="warn">' + COUNT_HELP + "</p>"; return; }
+  $("countOld").innerHTML = data.map(t => {
+    const list = t.items.map(i => ({ ...i, cost: Number(i.cost) || 0 }));
+    return `<details class="card"><summary><b>جرد #${esc(t.id)}</b> <span class="muted">${new Date(t.created_at).toLocaleString("ar-EG")} | ${list.length} صنف</span></summary>
+      ${list.map(l => `<div style="padding:8px 0;border-top:1px solid #eee"><b>${esc(l.name)}</b>
+        <div class="muted">في التطبيق ${l.sys === null ? "—" : amountKg(l.sys, l.kg)} | عندك ${amountKg(l.counted, l.kg)}</div>${countResult(l)}</div>`).join("")}
+      <div style="border-top:2px solid #14653a;padding-top:6px">${countTotals(list)}</div></details>`;
+  }).join("") || '<p class="muted">لسه مفيش جرد.</p>';
 }
 
 window.onhashchange = () => { scrollTo(0, 0); route(); };
