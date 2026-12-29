@@ -1646,12 +1646,28 @@ $("countSave").onclick = async () => {
   resetCount(); await loadStock(); loadCounts();
   alert("اتحفظ الجرد #" + data + " ✅");
 };
+// نتيجة الجرد جنب رقمه من غير ما تفتحه
+function countBrief(list) {
+  let less = 0, lessSell = 0, more = 0, moreSell = 0, short = 0, extra = 0, noCost = 0;
+  for (const l of list) {
+    const d = diffOf(l);
+    if (!d) continue;
+    const n = Math.abs(d);
+    if (!l.cost) noCost++;
+    if (d < 0) { short++; less += n * (l.cost || 0); lessSell += n * l.price; }
+    else { extra++; more += n * (l.cost || 0); moreSell += n * l.price; }
+  }
+  const line = (cls, word, count, cost, sell) => count
+    ? `<div class="${cls}"><b>${word} (${count} صنف):</b> جملة ${money(cost)} | بيع ${money(sell)}</div>` : "";
+  return (line("warn", "عجز", short, less, lessSell) + line("price", "زيادة", extra, more, moreSell) ||
+    '<div class="price">مفيش عجز ولا زيادة</div>') + (noCost ? `<div class="muted">${noCost} صنف من غير سعر جملة</div>` : "");
+}
 async function loadCounts() {
   const { data, error } = await db.from("stocktakes").select("*").order("id", { ascending: false }).limit(20);
   if (error) { $("countOld").innerHTML = '<p class="warn">' + COUNT_HELP + "</p>"; return; }
   $("countOld").innerHTML = data.map(t => {
     const list = t.items.map(i => ({ ...i, cost: Number(i.cost) || 0 }));
-    return `<details class="card"><summary><b>جرد #${esc(t.id)}</b> <span class="muted">${new Date(t.created_at).toLocaleString("ar-EG")} | ${list.length} صنف</span></summary>
+    return `<details class="card"><summary><b>جرد #${esc(t.id)}</b> <span class="muted">${new Date(t.created_at).toLocaleString("ar-EG")} | ${list.length} صنف</span>${countBrief(list)}</summary>
       ${list.map(l => `<div style="padding:8px 0;border-top:1px solid #eee"><b>${esc(l.name)}</b>
         <div class="muted">في التطبيق ${l.sys === null ? "—" : amountKg(l.sys, l.kg)} | عندك ${amountKg(l.counted, l.kg)}</div>${countResult(l)}</div>`).join("")}
       <div style="border-top:2px solid #14653a;padding-top:6px">${countTotals(list)}</div></details>`;
