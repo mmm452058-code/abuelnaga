@@ -29,6 +29,7 @@ h2{font-size:18px;margin:18px 4px 8px}
 .warn{color:#b3261e;font-weight:bold}
 [hidden]{display:none!important}
 .qty{min-width:26px;text-align:center;display:inline-block}
+[data-line] label{display:block}
 footer{text-align:center;padding:24px}
 a{color:#14653a}
 body{background:#fbfcfb;padding-bottom:80px}
@@ -122,6 +123,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <div id="tabs" style="display:flex;flex-wrap:wrap;gap:6px;margin:12px 0">
       <button data-tab="Orders" style="flex:1">📦 الطلبات</button>
       <button data-tab="Cashier" class="light" style="flex:1">🧾 كاشير</button>
+      <button data-tab="Buy" class="light" style="flex:1">📥 إدخال فاتورة</button>
       <button data-tab="Items" class="light" style="flex:1">🏷️ الأصناف</button>
       <button data-tab="Stock" class="light" style="flex:1">🏬 المخزن</button>
       <button data-tab="Cats" class="light" style="flex:1">🗂️ الأقسام</button>
@@ -170,6 +172,24 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <button id="lastBill" class="light" style="width:100%;margin-top:6px" hidden>🖨️ اطبع آخر فاتورة تاني</button>
     <button id="shareBill" class="light" style="width:100%;margin-top:6px" hidden>📤 شارك آخر فاتورة</button>
     </div>
+    <div id="tabBuy" hidden>
+    <h2>📥 إدخال فاتورة جديدة</h2>
+    <div class="card">
+      <input id="buySupplier" placeholder="اسم المورد (اختياري)" maxlength="80">
+      <form id="buyForm">
+        <input id="buyCode" placeholder="الباركود أو اسم الصنف" autocomplete="off">
+        <button>➕ أضف</button> <button type="button" id="camBuy" class="light">📷 امسح بالكاميرا</button>
+      </form>
+      <div id="buyMatches"></div>
+    </div>
+    <div id="buyLines"></div>
+    <datalist id="catList"></datalist>
+    <div id="buySum" class="card"></div>
+    <button id="buySave" style="width:100%">✅ حفظ الفاتورة وإضافتها للمخزن</button>
+    <button id="buyClear" class="red" style="width:100%;margin-top:6px">امسح الفاتورة وابدأ من الأول</button>
+    <h2>🗃️ فواتير المشتريات</h2>
+    <div id="buyOld"></div>
+    </div>
     <div id="tabStock" hidden>
     <div id="stockSum" class="card"></div>
     <input id="stockSearch" placeholder="🔍 دور في المخزن...">
@@ -209,6 +229,9 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
 
 <div id="bill" hidden style="position:fixed;inset:0;z-index:15;background:#000a;overflow-y:auto;padding:12px"><div id="billBody" class="card" style="max-width:600px;margin:auto"></div></div>
 <div id="receipt"></div>
+<div id="buyOne" hidden style="position:fixed;inset:0;z-index:15;background:#000a;overflow-y:auto;padding:12px"><div style="max-width:600px;margin:auto"><div id="buyOneBody"></div>
+  <button id="buyOneSave" style="width:100%">✅ إضافة للمخزن</button>
+  <button id="buyOneClose" class="light" style="width:100%;margin-top:6px">إلغاء</button></div></div>
 <div id="scanner" hidden><div id="reader"></div><button id="closeScan" class="red" style="margin:12px auto">إغلاق الكاميرا</button></div>
 
 <nav id="nav">
@@ -828,7 +851,7 @@ async function route() {
   $("owner").hidden = !owner;
   $("nav").hidden = owner;
   document.querySelector("header h1").textContent = owner ? "👤 لوحة صاحب المحل" : "🛒 سوبر ماركت ابوالنجا";
-  if (!owner) { abuLockClose(); $("bill").hidden = true; return; }
+  if (!owner) { abuLockClose(); $("bill").hidden = true; $("buyOne").hidden = true; return; }
   const { data } = await db.auth.getSession();
   $("loginForm").hidden = !!data.session;
   if (!data.session) $("panel").hidden = true;
@@ -859,6 +882,7 @@ $("tabs").onclick = e => {
     $("tab" + b.dataset.tab).hidden = b.dataset.tab !== tab;
   }
   if (tab === "Report") loadReport();
+  if (tab === "Buy") { showBuy(); loadPurchases(); }
   if (tab === "Chat") { chat.load(); chat.bottom(); }
 };
 const chat = makeChat(db, $("tabChat"), {
@@ -928,6 +952,7 @@ $("stockList").onclick = async e => {
   const { stock: what, id } = e.target.dataset;
   const p = products.find(x => x.id == id);
   if (!what || !p) return;
+  if (what === "add") return openBuyOne(p);
   const unit = p.by_weight ? "بالكيلو" : "بالقطعة";
   const ask = { add: `الكمية الجديدة اللي دخلت المخزن (${unit})`, stock: `الكمية الموجودة في المخزن دلوقتي (${unit})`,
     cost: `سعر الجملة ${p.by_weight ? "للكيلو" : "للقطعة"}`, low: `نبهني لما الكمية توصل لـ (${unit})` }[what];
@@ -1267,7 +1292,8 @@ async function backup(what) {
     return download("abuelnaga-items-" + day + ".csv", "text/csv;charset=utf-8", "\ufeff" + rows.map(r => r.map(cell).join(",")).join("\r\n"));
   }
   const all = { made_at: new Date().toISOString(), products: items, inventory: stock,
-    settings: await readAll("settings", "id"), orders: await readAll("orders", "id"), sales: await readAll("sales", "id") };
+    settings: await readAll("settings", "id"), orders: await readAll("orders", "id"), sales: await readAll("sales", "id"),
+    purchases: await readAll("purchases", "id").catch(() => []) };
   download("abuelnaga-backup-" + day + ".json", "application/json", JSON.stringify(all));
   store("abu_backup_at", all.made_at);
   showBackupDate();
@@ -1280,6 +1306,177 @@ $("tabReport").addEventListener("click", async e => {
   e.target.disabled = false;
 });
 showBackupDate();
+
+/* إدخال فاتورة المشتريات */
+const BUY_HELP = "لازم تشغّل ملف purchase.sql في Supabase الأول. ";
+let buy = store("abu_buy") || { ref: newRef(), supplier: "", lines: [] };
+let one = null;
+function newRef() { return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10); }
+const saveDraft = () => store("abu_buy", buy);
+const val = v => num(String(v).replace(",", "."));
+
+// حسبة السطر: اللي دفعته، وقفت على الواحدة بكام، البيع والربح
+function calc(l) {
+  const q = val(l.qty), total = val(l.total), price = val(l.price);
+  const ok = q > 0 && total > 0 && price > 0 && (l.kg || Number.isInteger(q));
+  return { q, total, price, ok, unit: q > 0 && total > 0 ? total / q : 0, sell: ok ? q * price : 0, profit: ok ? q * price - total : 0 };
+}
+function lineResult(l) {
+  const c = calc(l), one = l.kg ? "الكيلو" : "الحبة";
+  if (!l.kg && c.q > 0 && !Number.isInteger(c.q)) return '<span class="warn">الكمية بالحبة لازم رقم صحيح</span>';
+  return (c.unit ? `<div>وقفت عليك ${one} بـ <b>${money(c.unit)}</b></div>` : "") +
+    (c.ok ? `<div>إجمالي الشراء: <b>${money(c.total)}</b></div><div>إجمالي البيع: <b>${money(c.sell)}</b></div>
+      <div>الربح: <b class="${c.profit < 0 ? "warn" : "price"}">${money(c.profit)}</b>${c.profit < 0 ? ' <span class="warn">⚠️ بتبيع بخسارة</span>' : ""}</div>`
+      : '<span class="muted">اكتب الكمية وسعرها كلها وسعر البيع</span>');
+}
+function lineHtml(l, n) {
+  const field = (name, label, mode = "decimal") => `<label class="muted">${label}<input data-f="${name}" data-n="${n}" inputmode="${mode}" value="${esc(l[name])}" autocomplete="off"></label>`;
+  return `<div class="card" data-line="${n}">
+    <div class="row"><b>${n === "one" ? "➕ " : n + 1 + ". "}${l.id ? esc(l.name) : "🆕 صنف جديد"}</b>${n === "one" ? "" : `<button type="button" class="light" data-dropbuy="${n}">✕</button>`}</div>
+    ${l.id ? "" : `<input data-f="name" data-n="${n}" value="${esc(l.name)}" placeholder="اسم الصنف">
+      <input data-f="category" data-n="${n}" value="${esc(l.category)}" list="catList" placeholder="القسم">
+      <input data-f="barcode" data-n="${n}" value="${esc(l.barcode)}" placeholder="الباركود (اختياري)" inputmode="numeric">
+      <label><input type="checkbox" data-kg="${n}" ${l.kg ? "checked" : ""}> بيتباع بالوزن</label>`}
+    ${field("qty", l.kg ? "الكمية كلها بالكيلو" : "الكمية كلها بالحبة", l.kg ? "decimal" : "numeric")}
+    ${field("total", "اشتريت الكمية دي كلها بكام")}
+    ${field("price", l.kg ? "هبيع الكيلو بكام" : "هبيع الحبة بكام")}
+    <div data-result>${lineResult(l)}</div></div>`;
+}
+const lineOf = p => ({ id: String(p.id), name: p.name, kg: !!p.by_weight, barcode: p.barcode || "", category: p.category, qty: "", total: "", price: String(p.price) });
+
+function showBuy() {
+  $("buySupplier").value = buy.supplier;
+  $("catList").innerHTML = [...new Set(products.map(p => p.category))].map(c => `<option value="${esc(c)}">`).join("");
+  // آخر صنف ضفته بيظهر فوق
+  $("buyLines").innerHTML = buy.lines.map(lineHtml).reverse().join("") || '<p class="muted">امسح أول صنف في الفاتورة.</p>';
+  showBuySum();
+}
+function showBuySum() {
+  const all = buy.lines.map(calc), done = all.filter(c => c.ok);
+  const total = k => done.reduce((t, c) => t + c[k], 0);
+  const row = (a, b) => `<div class="row" style="padding:5px 0"><span>${a}</span><b>${b}</b></div>`;
+  $("buySum").innerHTML = row("عدد الأصناف", buy.lines.length) + row("إجمالي إدخال الفاتورة", money(total("total"))) +
+    row("إجمالي بيع الفاتورة", money(total("sell"))) + row("إجمالي ربح الفاتورة", money(total("profit"))) +
+    (done.length < all.length ? `<div class="warn">فيه ${all.length - done.length} صنف لسه ناقص بياناته</div>` : "");
+}
+
+function addLine(line) {
+  buy.lines.push(line);
+  saveDraft(); showBuy();
+  $("buyMatches").innerHTML = ""; $("buyCode").value = "";
+  focusLine(buy.lines.length - 1);
+}
+function focusLine(n) {
+  const card = $("buyLines").querySelector(`[data-line="${n}"]`);
+  if (!card) return;
+  card.scrollIntoView({ block: "center" });
+  card.querySelector(buy.lines[n].id || buy.lines[n].name ? '[data-f="qty"]' : '[data-f="name"]').focus();
+}
+function addProduct(p) {
+  const n = buy.lines.findIndex(l => l.id === String(p.id));
+  if (n < 0) return addLine(lineOf(p));
+  $("buyMatches").innerHTML = '<p class="warn">الصنف ده موجود في الفاتورة، عدّل الكمية وسعرها.</p>';
+  $("buyCode").value = ""; focusLine(n);
+}
+const newLine = (name, barcode) => ({ id: "", name, barcode, category: "", kg: false, qty: "", total: "", price: "" });
+function findBuy(text) {
+  const t = latin(text);
+  $("buyMatches").innerHTML = "";
+  if (!t) return;
+  const exact = products.find(p => p.barcode === t);
+  if (exact) return addProduct(exact);
+  const isCode = /^\d{6,}$/.test(t);
+  const again = buy.lines.findIndex(l => !l.id && isCode && latin(l.barcode) === t);
+  if (again >= 0) { $("buyCode").value = ""; return focusLine(again); }
+  // باركود مش متسجل = صنف جديد
+  if (isCode) return addLine(newLine("", t));
+  const list = products.filter(p => plain(p.name).includes(plain(t))).slice(0, 8);
+  $("buyMatches").innerHTML = list.map(p => `<button type="button" class="light" data-pickbuy="${p.id}">${esc(p.name)}</button> `).join("")
+    + `<button type="button" data-newbuy>🆕 صنف جديد: ${esc(text.trim())}</button>`;
+}
+$("buyForm").onsubmit = e => { e.preventDefault(); findBuy($("buyCode").value); };
+$("camBuy").onclick = () => scan(findBuy);
+$("buyMatches").onclick = e => {
+  if (e.target.dataset.newbuy !== undefined) return addLine(newLine($("buyCode").value.trim(), ""));
+  const p = products.find(x => x.id == e.target.dataset.pickbuy);
+  if (p) addProduct(p);
+};
+$("buySupplier").oninput = e => { buy.supplier = e.target.value; saveDraft(); };
+
+// الكتابة في أي خانة (في الفاتورة أو في "بضاعة جديدة")
+function buyInput(e) {
+  const { f, n } = e.target.dataset;
+  if (f === undefined) return;
+  const l = n === "one" ? one.line : buy.lines[n];
+  l[f] = e.target.value;
+  e.target.closest("[data-line]").querySelector("[data-result]").innerHTML = lineResult(l);
+  if (n !== "one") { saveDraft(); showBuySum(); }
+}
+$("buyLines").addEventListener("input", buyInput);
+$("buyOne").addEventListener("input", buyInput);
+$("buyLines").addEventListener("change", e => {
+  const n = e.target.dataset.kg;
+  if (n === undefined) return;
+  buy.lines[n].kg = e.target.checked; saveDraft(); showBuy();
+});
+$("buyLines").onclick = e => {
+  const n = e.target.dataset.dropbuy;
+  if (n === undefined || !confirm("تشيل الصنف ده من الفاتورة؟")) return;
+  buy.lines.splice(Number(n), 1); saveDraft(); showBuy();
+};
+function resetBuy() { buy = { ref: newRef(), supplier: "", lines: [] }; saveDraft(); $("buyMatches").innerHTML = ""; showBuy(); }
+$("buyClear").onclick = () => { if (confirm("تمسح كل الأصناف اللي في الفاتورة دي؟")) resetBuy(); };
+
+async function sendPurchase(ref, supplier, lines) {
+  const items = lines.map(l => ({ id: l.id, name: l.name.trim(), category: l.category.trim(), kg: l.kg,
+    barcode: latin(l.barcode), qty: val(l.qty), total: val(l.total), price: val(l.price) }));
+  const { data, error } = await db.rpc("add_purchase", { p_ref: ref, p_supplier: supplier, p_items: items });
+  if (error) { alert((error.code === "PGRST202" ? BUY_HELP : "حصلت مشكلة: ") + error.message); return null; }
+  await loadProducts(); await loadStock();
+  return data;
+}
+const badLine = l => !calc(l).ok || (!l.id && (!l.name.trim() || !l.category.trim()));
+
+$("buySave").onclick = async () => {
+  if (!buy.lines.length) return alert("الفاتورة فاضية");
+  const n = buy.lines.findIndex(badLine);
+  if (n >= 0) { focusLine(n); return alert("كمّل بيانات الصنف رقم " + (n + 1)); }
+  const total = buy.lines.reduce((t, l) => t + calc(l).total, 0);
+  if (!confirm("تحفظ الفاتورة؟\n" + buy.lines.length + " صنف - " + money(total))) return;
+  $("buySave").disabled = true;
+  const id = await sendPurchase(buy.ref, buy.supplier, buy.lines);
+  $("buySave").disabled = false;
+  if (id === null) return;
+  resetBuy(); loadPurchases();
+  alert("اتحفظت فاتورة المشتريات #" + id + " ✅");
+};
+
+async function loadPurchases() {
+  const { data, error } = await db.from("purchases").select("*").order("id", { ascending: false }).limit(30);
+  if (error) { $("buyOld").innerHTML = '<p class="warn">' + BUY_HELP + "</p>"; return; }
+  $("buyOld").innerHTML = data.map(b => `<details class="card">
+    <summary><b>#${esc(b.id)} ${esc(b.supplier)}</b> <span class="muted">${new Date(b.created_at).toLocaleDateString("ar-EG")} | ${b.items.length} صنف | ${money(b.total_cost)}</span></summary>
+    ${b.items.map(i => `<div style="padding:8px 0;border-top:1px solid #eee"><b>${esc(i.name)}</b>
+      <div class="muted">${esc(qtyText(Number(i.qty), i.kg))} بـ ${money(i.total)} | وقفت ${i.kg ? "الكيلو" : "الحبة"} بـ ${money(i.total / i.qty)} | البيع ${money(i.price)}</div>
+      <div>الربح: <b class="price">${money(i.qty * i.price - i.total)}</b></div></div>`).join("")}
+    <p>إجمالي الشراء: <b>${money(b.total_cost)}</b><br>إجمالي البيع: <b>${money(b.total_sell)}</b><br>إجمالي الربح: <b class="price">${money(b.total_sell - b.total_cost)}</b></p></details>`).join("")
+    || '<p class="muted">لسه مفيش فواتير.</p>';
+}
+
+/* زرار "بضاعة جديدة" في المخزن: صنف واحد بنفس الحسبة */
+function openBuyOne(p) {
+  one = { ref: newRef(), line: lineOf(p) };
+  $("buyOneBody").innerHTML = lineHtml(one.line, "one");
+  $("buyOne").hidden = false;
+}
+$("buyOneClose").onclick = () => $("buyOne").hidden = true;
+$("buyOneSave").onclick = async () => {
+  if (badLine(one.line)) return alert("اكتب الكمية وسعرها كلها وسعر البيع صح");
+  $("buyOneSave").disabled = true;
+  const id = await sendPurchase(one.ref, "", [one.line]);
+  $("buyOneSave").disabled = false;
+  if (id !== null) { $("buyOne").hidden = true; alert("اتضافت للمخزن ✅"); }
+};
 
 window.onhashchange = () => { scrollTo(0, 0); route(); };
 $("goCart").onclick = () => { location.hash = "cart"; };
