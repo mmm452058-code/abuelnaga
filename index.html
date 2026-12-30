@@ -1708,9 +1708,25 @@ async function loadPurchases() {
     ${b.items.map(i => `<div style="padding:8px 0;border-top:1px solid #eee"><b>${esc(i.name)}</b>
       <div class="muted">${esc(qtyText(Number(i.qty), i.kg))} بـ ${money(i.total)} | وقفت ${i.kg ? "الكيلو" : "الحبة"} بـ ${money(i.total / i.qty)} | البيع ${money(i.price)}</div>
       <div>الربح: <b class="price">${money(i.qty * i.price - i.total)}</b></div></div>`).join("")}
-    <p>إجمالي الشراء: <b>${money(b.total_cost)}</b><br>إجمالي البيع: <b>${money(b.total_sell)}</b><br>إجمالي الربح: <b class="price">${money(b.total_sell - b.total_cost)}</b></p></details>`).join("")
+    <p>إجمالي الشراء: <b>${money(b.total_cost)}</b><br>إجمالي البيع: <b>${money(b.total_sell)}</b><br>إجمالي الربح: <b class="price">${money(b.total_sell - b.total_cost)}</b></p>
+    <button type="button" class="red" data-delbuy="${esc(b.id)}" style="width:100%">🗑️ امسح الفاتورة دي</button></details>`).join("")
     || '<p class="muted">لسه مفيش فواتير.</p>';
+  if ($("buyOld").querySelector("details")) $("buyOld").insertAdjacentHTML("beforeend", '<button type="button" class="red" data-delbuy="all" style="width:100%">🗑️ امسح كل الفواتير</button>');
 }
+$("buyOld").addEventListener("click", async e => {
+  const id = e.target.dataset.delbuy;
+  if (!id) return;
+  if (id === "all") {
+    const typed = prompt("هتمسح كل فواتير المشتريات من السجل ومش هترجع. كميات المخزن مش هتتغير.\nللتأكيد اكتب: مسح");
+    if (typed === null) return;
+    if (typed.trim() !== "مسح") return alert("ما اتمسحش حاجة");
+  } else if (!confirm("تمسح فاتورة #" + id + " نهائي؟ الكميات اللي دخلت بيها هتتخصم من المخزن.")) return;
+  e.target.disabled = true;
+  const { error } = id === "all" ? await db.rpc("delete_all_purchases") : await db.rpc("delete_purchase", { p_id: Number(id) });
+  if (error) { e.target.disabled = false; return alert(error.code === "PGRST202" ? "لازم تشغّل ملف delbuy.sql في Supabase الأول" : "ماتمسحتش: " + error.message); }
+  alert("اتمسح ✅");
+  await loadStock(); loadPurchases();
+});
 
 /* فواتير موظف الاستلام: مراجعة وتعديل */
 let pending = [];
