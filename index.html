@@ -242,6 +242,11 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
       <button type="button" id="offerNext" style="width:100%;margin-top:6px"></button>
       <button type="button" id="offerReset" class="light" style="width:100%;margin-top:6px">↺ ابدأ الإرسال من الأول</button>
       <p class="muted">واتساب بيفتح على رسالة العميل، تدوس إرسال وترجع هنا للي بعده.</p>
+      <hr>
+      <b>👥 إرسال لجميع العملاء مرة واحدة</b>
+      <button type="button" id="offerContacts" class="light" style="width:100%;margin-top:6px">1️⃣ نزّل أرقام كل العملاء</button>
+      <button type="button" id="offerAll" style="width:100%;margin-top:6px">2️⃣ ابعت الرسالة لقائمة البث</button>
+      <p class="muted">افتح الملف اللي نزل واحفظ الأرقام، واعمل "قائمة بث" في واتساب وضيفهم فيها. بعدها دوس زرار 2 واختار القائمة. الرسالة بتوصل بس للي حافظ رقم المحل عنده.</p>
     </div>
     <input id="clientSearch" placeholder="🔍 اسم أو رقم العميل">
     <div id="clientList"></div>
@@ -2102,6 +2107,22 @@ $("offerNext").onclick = () => {
   if (!text) return alert("اكتب رسالة العروض الأول");
   window.open(wa(c.phone, text), "_blank", "noopener");
   offerSent.push(c.phone); store("abu_offer_sent", offerSent); showOfferNext();
+};
+$("offerContacts").onclick = () => {
+  if (!clients.length) return alert("لسه مفيش عملاء");
+  const clean = v => String(v || "").replace(/[\r\n;,\\]/g, " ");
+  const cards = clients.map(c => {
+    const n = c.phone, tel = n.startsWith("0") ? "+2" + n : "+" + n.replace(/^\+/, "");
+    const name = "زبون " + clean(c.name) + " " + n.slice(-4);
+    return ["BEGIN:VCARD", "VERSION:3.0", "N:;" + name + ";;;", "FN:" + name, "TEL;TYPE=CELL:" + tel, "END:VCARD"].join("\r\n");
+  });
+  download("abuelnaga-contacts.vcf", "text/vcard;charset=utf-8", cards.join("\r\n"));
+};
+$("offerAll").onclick = async () => {
+  const text = $("offerText").value.trim();
+  if (!text) return alert("اكتب رسالة العروض الأول");
+  if (navigator.share) return navigator.share({ text }).catch(() => {});
+  window.open("https://wa.me/?text=" + encodeURIComponent(text), "_blank", "noopener");
 };
 $("offerReset").onclick = () => { offerSent = []; store("abu_offer_sent", offerSent); showOfferNext(); };
 $("offerFill").onclick = () => {
