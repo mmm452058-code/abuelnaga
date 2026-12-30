@@ -134,6 +134,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
       <button data-tab="Till" class="light" style="flex:1">💵 ورديات الكاشير</button>
       <button data-tab="Cats" class="light" style="flex:1">🗂️ الأقسام</button>
       <button data-tab="Settings" class="light" style="flex:1">🚚 التوصيل</button>
+      <button data-tab="Disc" class="light" style="flex:1">🔥 خصم جماعي</button>
       <button data-tab="Report" class="light" style="flex:1">📊 التقرير</button>
       <button data-tab="Chat" class="light" style="flex:1">💬 الشات</button>
     </div>
@@ -144,6 +145,18 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <label><input id="activeOnly" type="checkbox" checked> اخفي الطلبات اللي اتوصلت أو اتلغت</label>
     <div id="counts" class="card"></div>
     <div id="orders"></div>
+    </div>
+    <div id="tabDisc" hidden>
+    <h2>🔥 خصم جماعي</h2>
+    <form id="discForm" class="card">
+      <label>الخصم على<select id="discScope"><option value="all">كل الأصناف</option><option value="cat">قسم معين</option><option value="item">صنف معين</option></select></label>
+      <select id="discCat" hidden></select>
+      <div id="discItemBox" hidden><input id="discSearch" placeholder="🔍 اسم الصنف أو الباركود"><select id="discItem"></select></div>
+      <input id="discPct" inputmode="decimal" placeholder="نسبة الخصم % (مثلاً 5)">
+      <button style="width:100%">✅ اعمل الخصم</button>
+      <button type="button" id="discOff" class="light" style="width:100%;margin-top:6px">↺ إلغاء الخصم</button>
+      <div id="discInfo" class="muted"></div>
+    </form>
     </div>
     <div id="tabItems" hidden>
     <h2>➕ إضافة صنف</h2>
@@ -164,7 +177,8 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <h2>🏷️ الأصناف</h2>
     <input id="mySearch" placeholder="🔍 دور بالاسم أو الباركود...">
     <button type="button" id="camMy" class="light" style="width:100%">📷 امسح باركود للبحث</button>
-    <label><input id="onlyOut" type="checkbox"> اعرض الخلصان بس</label>
+    <label style="display:block"><input id="onlyOut" type="checkbox"> اعرض اللي نفدت كميته بس</label>
+    <label style="display:block"><input id="onlyNoQty" type="checkbox"> اعرض البضاعة اللي من غير كمية بس</label>
     <div id="myProducts"></div>
     <input id="photoPick" type="file" accept="image/*" hidden>
     </div>
@@ -471,7 +485,7 @@ function showProducts() {
   const names = [...new Set(available.map(p => p.category))];
   if (available.some(onSale)) names.unshift(OFFERS);
   if (!names.includes(cat)) cat = "";
-  $("cats").innerHTML = ["", ...names].map(c => `<button data-cat="${esc(c)}" class="${c === cat ? "on" : ""}"><i>${c === OFFERS ? "🔥" : c ? catArt(c) : "🏪"}</i>${c ? esc(c) : "الكل"}</button>`).join("");
+  $("cats").innerHTML = ["", ...names].map(c => `<button data-cat="${esc(c)}" class="${c === cat ? "on" : ""}"><i>${c === OFFERS ? "🔥" : c ? catArt(c) : "🛒"}</i>${c ? esc(c) : "الكل"}</button>`).join("");
   const list = available.filter(p => (q || !cat || (cat === OFFERS ? onSale(p) : p.category === cat)) && plain(p.name).includes(plain(q)));
   $("products").innerHTML = list.length ? '<div class="grid">' + firstBatch("shop", cat + "|" + q, list, 40).map(p => `<div class="card item">
       ${p.image_url ? `<img class="pic" src="${esc(p.image_url)}" alt="" loading="lazy">` : `<div class="pic">${icon(p.category)}</div>`}
@@ -479,7 +493,7 @@ function showProducts() {
       ${p.by_weight ? `<b>اختار الوزن:</b><div class="weights">${weights.map(([w, label]) => `<button type="button" data-weight="${p.id}" data-w="${w}" class="${w === weightOf(p.id) ? "on" : ""}">${label}</button>`).join("")}</div>
       <input data-grams="${p.id}" inputmode="numeric" placeholder="أو اكتب بالجرام" value="${picked[p.id] ? Math.round(picked[p.id] * 1000) : ""}">
       <div class="price" id="line${p.id}">${weightLine(p)}</div>` : ""}
-      <button data-add="${p.id}" ${soldOut(p) ? "disabled" : ""}>${soldOut(p) ? "خلصان" : cart[p.id] ? "في السلة: " + qtyText(cart[p.id], p.by_weight) + " +" : "أضف للسلة"}</button></div>`).join("") + "</div>" + moreButton("shop", list.length)
+      <button data-add="${p.id}" ${soldOut(p) ? "disabled" : ""}>${soldOut(p) ? "نفدت الكمية" : cart[p.id] ? "في السلة: " + qtyText(cart[p.id], p.by_weight) + " +" : "أضف للسلة"}</button></div>`).join("") + "</div>" + moreButton("shop", list.length)
     : '<p class="muted">مفيش أصناف.</p>';
 }
 
@@ -547,17 +561,17 @@ $("settingsForm").onsubmit = async e => {
   await loadSettings(); alert("✅ اتحفظ");
 };
 
-// المتوفر في المخزن (الصنف اللي مالوش كمية مسجلة مفتوح)
-let avail = {};
-const soldOut = p => avail[p.id] !== undefined && Number(avail[p.id]) < (p.by_weight ? 0.1 : 1);
+// المتوفر في المخزن (الصنف اللي مالوش كمية مسجلة مقفول للزبون)
+let avail = {}, availReady = false;
+const soldOut = p => availReady && !(Number(avail[p.id]) >= (p.by_weight ? 0.1 : 1));
 function limitCart() {
   const notes = [];
   for (const id in cart) {
     const p = products.find(x => x.id == id);
-    if (!p || avail[id] === undefined) continue;
+    if (!p || !availReady) continue;
     const max = p.by_weight ? Number(avail[id]) : Math.floor(Number(avail[id]));
     if (cart[id] <= max) continue;
-    if (soldOut(p)) { delete cart[id]; notes.push(p.name + " خلص من المخزن"); }
+    if (soldOut(p)) { delete cart[id]; notes.push(p.name + ": نفدت الكمية"); }
     else { cart[id] = max; notes.push("المتوفر من " + p.name + ": " + qtyText(max, p.by_weight) + " بس"); }
   }
   if (notes.length) setTimeout(() => alert(notes.join("\n")), 50);
@@ -565,7 +579,8 @@ function limitCart() {
 }
 async function loadAvailable() {
   const { data, error } = await db.rpc("abu_available");
-  if (error || !data || Array.isArray(data) || JSON.stringify(data) === JSON.stringify(avail)) return true;
+  if (error || !data || Array.isArray(data) || (availReady && JSON.stringify(data) === JSON.stringify(avail))) return true;
+  availReady = true;
   avail = data;
   const ok = limitCart();
   showCart();
@@ -815,18 +830,21 @@ async function loadOrders() {
   }).join("") || '<p class="muted">لسه مفيش طلبات.</p>';
 }
 
+// الكمية: مش متسجلة / نفدت
+const noQty = p => invReady && (!inventory[p.id] || inventory[p.id].stock === null);
+const isOut = p => p.available === false || (invReady && !noQty(p) && !(Number(inventory[p.id].stock) >= (p.by_weight ? 0.1 : 1)));
 function showMyProducts() {
   const q = plain($("mySearch").value.trim());
-  const mine = products.filter(p => plain(p.name + " " + p.category + " " + (p.barcode || "")).includes(q) && (!$("onlyOut").checked || p.available === false));
-  $("myProducts").innerHTML = firstBatch("mine", q + $("onlyOut").checked, mine, 30).map(p => `<div class="card">
-    <div class="row">${pic(p)}<span class="info">${esc(p.name)} - ${money(p.price)}${p.by_weight ? " / كيلو" : ""}</span><span class="muted">${p.available !== false ? "متاح" : "خلصان"}</span></div>
+  const mine = products.filter(p => plain(p.name + " " + p.category + " " + (p.barcode || "")).includes(q) && (!$("onlyOut").checked || isOut(p)) && (!$("onlyNoQty").checked || noQty(p)));
+  $("myProducts").innerHTML = firstBatch("mine", q + $("onlyOut").checked + $("onlyNoQty").checked, mine, 30).map(p => `<div class="card">
+    <div class="row">${pic(p)}<span class="info">${esc(p.name)} - ${money(p.price)}${p.by_weight ? " / كيلو" : ""}</span><span class="${isOut(p) || noQty(p) ? "warn" : "muted"}">${isOut(p) ? "نفدت الكمية" : noQty(p) ? "من غير كمية" : "متاح"}</span></div>
     ${p.barcode && products.some(x => x.id !== p.id && x.barcode === p.barcode) ? '<div class="warn">⚠️ الباركود ده متكرر على أكتر من صنف، غيّره أو احذف المكرر</div>' : ""}
     <button class="light" data-photo="${p.id}">📷 صورة</button>
     <button class="light" data-weigh="${p.id}">⚖️ ${p.by_weight ? "خليه بالقطعة" : "بيع بالوزن"}</button>
     <button class="light" data-rename="${p.id}">✏️ الاسم</button>
     <button class="light" data-price="${p.id}">تغيير السعر</button>
     <button class="light" data-offer="${p.id}">${onSale(p) ? "إلغاء العرض" : "🔥 عرض"}</button>
-    <button class="light" data-toggle="${p.id}">${p.available !== false ? "خلصان" : "متاح"}</button>
+    <button class="light" data-toggle="${p.id}">${p.available !== false ? "نفدت الكمية" : "متاح"}</button>
     <button class="light" data-barcode="${p.id}">▦ ${p.barcode ? esc(p.barcode) : "باركود"}</button>
     <button class="light" data-move="${p.id}">📂 القسم: ${esc(p.category)}</button>
     <button class="red" data-delete="${p.id}">حذف</button></div>`).join("") + moreButton("mine", mine.length) || '<p class="muted">مفيش أصناف.</p>';
@@ -960,7 +978,7 @@ async function route() {
   $("nav").hidden = owner;
   document.querySelector("header").classList.toggle("owner", owner);
   document.querySelector("header h1").textContent = owner ? "👤 لوحة صاحب المحل" : "🛒 سوبر ماركت ابوالنجا";
-  if (!owner) { abuLockClose(); $("bill").hidden = true; $("buyView").hidden = true; return; }
+  if (!owner) { abuLockClose(); $("bill").hidden = true; $("buyView").hidden = true; loadAvailable(); return; }
   const { data } = await db.auth.getSession();
   $("loginForm").hidden = !!data.session;
   if (!data.session) $("panel").hidden = true;
@@ -991,6 +1009,7 @@ $("tabs").onclick = e => {
     $("tab" + b.dataset.tab).hidden = b.dataset.tab !== tab;
   }
   if (tab === "Report") loadReport();
+  if (tab === "Disc") showDisc();
   if (tab === "Buy") { showBuy(); loadPurchases(); }
   if (tab === "Count") { showCount(); loadCounts(); }
   if (tab === "Expenses") { showExpenseForm(); loadExpenses(); }
@@ -1003,7 +1022,7 @@ const chat = makeChat(db, $("tabChat"), {
   badge: n => $("tabs").querySelector('[data-tab="Chat"]').textContent = "💬 الشات" + (n ? " (" + n + " 🔴)" : ""),
   ring: () => beep()
 });
-$("mySearch").oninput = $("onlyOut").onchange = showMyProducts;
+$("mySearch").oninput = $("onlyOut").onchange = $("onlyNoQty").onchange = showMyProducts;
 
 async function fetchAll(query) {
   const all = [];
@@ -1016,7 +1035,7 @@ async function fetchAll(query) {
 }
 
 /* المخزن */
-let inventory = {}, warned = null;
+let inventory = {}, invReady = false, warned = null;
 const isLow = v => !!v && v.stock !== null && Number(v.low) > 0 && Number(v.stock) <= Number(v.low);
 const amount = (q, p) => round3(Number(q)) + (p.by_weight ? " كجم" : " قطعة");
 
@@ -1024,7 +1043,8 @@ async function loadStock() {
   const { data, error } = await fetchAll(() => db.from("inventory").select("*").order("product_id"));
   if (error) { $("stockList").innerHTML = '<p class="warn">المخزن محتاج تشغّل ملف stock.sql في Supabase. ' + esc(error.message) + "</p>"; return false; }
   inventory = Object.fromEntries(data.map(v => [v.product_id, v]));
-  showStock();
+  invReady = true;
+  showStock(); showMyProducts();
   return true;
 }
 
@@ -1078,7 +1098,7 @@ function searchByCode(box, check, show) {
     if (!codeOwner(code)) alert("مفيش صنف بالباركود ده: " + latin(code));
   });
 }
-$("camMy").onclick = () => searchByCode("mySearch", "onlyOut", showMyProducts);
+$("camMy").onclick = () => ($("onlyNoQty").checked = false) || searchByCode("mySearch", "onlyOut", showMyProducts);
 $("camStock").onclick = () => searchByCode("stockSearch", "onlyLow", showStock);
 $("lowAlert").onclick = () => {
   $("onlyLow").checked = true; showStock();
@@ -1295,7 +1315,7 @@ $("productForm").addEventListener("reset", () => $("codeUsed").innerHTML = "");
 $("codeUsed").onclick = e => {
   const code = e.target.dataset.gocode;
   if (!code) return;
-  $("onlyOut").checked = false; $("mySearch").value = code; showMyProducts();
+  $("onlyOut").checked = $("onlyNoQty").checked = false; $("mySearch").value = code; showMyProducts();
   $("mySearch").scrollIntoView();
 };
 $("camNew").onclick = () => scan(code => {
@@ -2155,6 +2175,52 @@ $("clientFile").onclick = () => {
       return [c.name, "\t" + c.phone, c.address, m.count, m.total, done.length, done.reduce((t, o) => t + Number(o.total), 0)]; })];
   download("abuelnaga-clients-" + $("clientMonth").value + ".csv", "text/csv;charset=utf-8", "\ufeff" + rows.map(r => r.map(cell).join(",")).join("\r\n"));
 };
+
+/* خصم جماعي: بيتحسب من السعر الأصلي، فمش بيتراكم */
+function discItems() {
+  const q = plain($("discSearch").value.trim());
+  const list = products.filter(p => plain(p.name + " " + (p.barcode || "")).includes(q)).slice(0, 50);
+  $("discItem").innerHTML = list.map(p => `<option value="${p.id}">${esc(p.name)} - ${money(p.price)}</option>`).join("");
+}
+function discTargets() {
+  const scope = $("discScope").value;
+  return products.filter(p => scope === "all" || (scope === "cat" ? p.category === $("discCat").value : String(p.id) === $("discItem").value));
+}
+function showDisc() {
+  const scope = $("discScope").value, chosen = $("discCat").value, item = $("discItem").value;
+  $("discCat").hidden = scope !== "cat"; $("discItemBox").hidden = scope !== "item";
+  const names = [...new Set(products.map(p => p.category))].filter(Boolean);
+  $("discCat").innerHTML = names.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+  if (names.includes(chosen)) $("discCat").value = chosen;
+  discItems();
+  if ([...$("discItem").options].some(o => o.value === item)) $("discItem").value = item;
+  discInfo();
+}
+function discInfo() {
+  const list = discTargets();
+  $("discInfo").textContent = "الأصناف المختارة: " + list.length + " | عليها خصم أو عرض دلوقتي: " + list.filter(onSale).length;
+}
+async function applyDiscount(pct) {
+  const list = discTargets(), scope = $("discScope").value;
+  if (!list.length) return alert("مفيش أصناف");
+  const what = scope === "all" ? "كل الأصناف" : scope === "cat" ? "قسم " + $("discCat").value : list[0].name;
+  if (!confirm((pct ? "تعمل خصم " + pct + "% على " : "تلغي الخصم والعروض من على ") + what + " (" + list.length + " صنف)؟")) return;
+  const { data, error } = await db.rpc("abu_discount", { p_pct: pct,
+    p_category: scope === "cat" ? $("discCat").value : null, p_id: scope === "item" ? $("discItem").value : null });
+  if (error) return alert("متعملش. اتأكد إنك شغلت ملف sale.sql في Supabase. " + error.message);
+  await loadProducts(); showDisc();
+  alert("✅ " + (pct ? "اتعمل الخصم على " : "اتلغى الخصم من على ") + data + " صنف");
+}
+$("discForm").onsubmit = e => {
+  e.preventDefault();
+  const pct = num($("discPct").value);
+  if (!(pct > 0 && pct <= 90)) return alert("اكتب نسبة من 1 لـ 90");
+  applyDiscount(pct);
+};
+$("discOff").onclick = () => applyDiscount(0);
+$("discScope").onchange = showDisc;
+$("discSearch").oninput = () => { discItems(); discInfo(); };
+$("discCat").onchange = $("discItem").onchange = discInfo;
 
 window.onhashchange = () => { scrollTo(0, 0); route(); };
 $("goCart").onclick = () => { location.hash = "cart"; };
