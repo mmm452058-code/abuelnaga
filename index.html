@@ -14,6 +14,10 @@ body{margin:0;font-family:system-ui,sans-serif;background:#f4f6f4;color:#1c261f}
 header{background:#14653a;color:#fff;padding:16px;text-align:center}
 header{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px}
 header h1{margin:0;font-size:22px}
+#logo{width:180px;height:180px;border-radius:50%}
+header:not(.owner) h1{display:none}
+header.owner #logo{display:none}
+header:not(.owner){flex-direction:column}
 header.owner #waShop{display:none}
 #waShop{background:#25d366;color:#fff;border-radius:20px;padding:5px 12px;font-size:14px;font-weight:bold;text-decoration:none}
 summary{cursor:pointer;padding:8px 0}
@@ -73,7 +77,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
 </style>
 </head>
 <body>
-<header><h1>🛒 سوبر ماركت ابوالنجا</h1><a id="waShop" target="_blank" rel="noopener" hidden>💬 واتساب</a></header>
+<header><img id="logo" src="icon.png" alt="سوبر ماركت ابوالنجا"><h1>🛒 سوبر ماركت ابوالنجا</h1><a id="waShop" target="_blank" rel="noopener" hidden>💬 واتساب</a></header>
 
 <main id="shop">
   <input id="search" placeholder="🔍 دور على صنف...">
