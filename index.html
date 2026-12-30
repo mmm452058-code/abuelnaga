@@ -12,7 +12,11 @@
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,sans-serif;background:#f4f6f4;color:#1c261f}
 header{background:#14653a;color:#fff;padding:16px;text-align:center}
+header{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px}
 header h1{margin:0;font-size:22px}
+header.owner #waShop{display:none}
+#waShop{background:#25d366;color:#fff;border-radius:20px;padding:5px 12px;font-size:14px;font-weight:bold;text-decoration:none}
+summary{cursor:pointer;padding:8px 0}
 main{max-width:600px;margin:auto;padding:12px}
 .card{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0001}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -69,7 +73,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
 </style>
 </head>
 <body>
-<header><h1>🛒 سوبر ماركت ابوالنجا</h1></header>
+<header><h1>🛒 سوبر ماركت ابوالنجا</h1><a id="waShop" target="_blank" rel="noopener" hidden>💬 واتساب</a></header>
 
 <main id="shop">
   <input id="search" placeholder="🔍 دور على صنف...">
@@ -78,8 +82,6 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
   <h2>الأقسام</h2>
   <div id="cats" class="cats"></div>
   <div id="products"><p class="muted">جاري التحميل...</p></div>
-
-  <p style="text-align:center"><a id="waShop" target="_blank" rel="noopener" hidden>💬 كلّمنا على واتساب</a></p>
 </main>
 
 <main id="checkout" hidden>
@@ -148,18 +150,20 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <form id="productForm" class="card">
       <input name="name" placeholder="اسم الصنف" required>
       <input name="price" type="number" step="0.01" min="0" placeholder="السعر" required>
-      <input name="category" placeholder="القسم (بقالة، ألبان...)" required>
+      <select name="category" required><option value="">📂 اختار القسم</option></select>
       <input name="cost" inputmode="decimal" placeholder="سعر الجملة (اختياري)">
       <input name="stock" inputmode="decimal" placeholder="الكمية في المخزن (اختياري)">
       <input name="low" inputmode="decimal" placeholder="نبهني لما توصل لـ (اختياري)">
       <input name="barcode" placeholder="الباركود (اختياري)" inputmode="numeric">
+      <div id="codeUsed"></div>
       <button type="button" id="camNew" class="light">📷 امسح الباركود</button>
       <label><input name="by_weight" type="checkbox"> بيتباع بالوزن (السعر للكيلو)</label>
       <label class="muted">صورة الصنف (اختياري)<input name="photo" type="file" accept="image/*"></label>
       <button>إضافة</button>
     </form>
     <h2>🏷️ الأصناف</h2>
-    <input id="mySearch" placeholder="🔍 دور في أصنافك...">
+    <input id="mySearch" placeholder="🔍 دور بالاسم أو الباركود...">
+    <button type="button" id="camMy" class="light" style="width:100%">📷 امسح باركود للبحث</button>
     <label><input id="onlyOut" type="checkbox"> اعرض الخلصان بس</label>
     <div id="myProducts"></div>
     <input id="photoPick" type="file" accept="image/*" hidden>
@@ -208,6 +212,8 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <div id="countSum" class="card"></div>
     <button id="countSave" style="width:100%">✅ اعتمد الجرد وعدّل المخزن</button>
     <button id="countClear" class="red" style="width:100%;margin-top:6px">امسح الجرد وابدأ من الأول</button>
+    <h2>📌 متابعة الأصناف</h2>
+    <div id="countCover"></div>
     <h2>🗃️ الجرد اللي فات</h2>
     <div id="countOld"></div>
     </div>
@@ -242,7 +248,8 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     </div>
     <div id="tabStock" hidden>
     <div id="stockSum" class="card"></div>
-    <input id="stockSearch" placeholder="🔍 دور في المخزن...">
+    <input id="stockSearch" placeholder="🔍 دور بالاسم أو الباركود...">
+    <button type="button" id="camStock" class="light" style="width:100%">📷 امسح باركود للبحث</button>
     <label><input id="onlyLow" type="checkbox"> اعرض الناقص بس</label>
     <div id="stockList"></div>
     </div>
@@ -261,6 +268,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
     <div id="tabTill" hidden></div>
     <div id="tabCats" hidden>
     <h2>🗂️ الأقسام</h2>
+    <button type="button" id="addCat" style="width:100%;margin-bottom:10px">➕ إضافة قسم</button>
     <div id="myCats"></div>
     <input id="catPick" type="file" accept="image/*" hidden>
     </div>
@@ -366,11 +374,36 @@ const icon = c => (icons.find(x => String(c).includes(x[0])) || [0, "🛒"])[1];
 const catImage = c => settings.cat_images?.[c];
 const catArt = c => catImage(c) ? `<img src="${esc(catImage(c))}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%">` : icon(c);
 
+const catNames = () => [...new Set([...products.map(p => p.category), ...Object.keys(settings.cat_images || {})])]
+  .filter(Boolean).sort((a, b) => a.localeCompare(b, "ar"));
+function fillCatSelect(chosen) {
+  const select = $("productForm").elements.category, value = chosen ?? select.value;
+  select.innerHTML = '<option value="">📂 اختار القسم</option>' + catNames().map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("")
+    + '<option value="__new">➕ قسم جديد...</option>';
+  select.value = value;
+}
+async function addCategory() {
+  if (!settings.cat_images) { alert("لازم تشغّل سطر categories.sql في Supabase الأول"); return null; }
+  const name = prompt("اسم القسم الجديد")?.trim();
+  if (!name || name === "__new") return null;
+  if (catNames().includes(name)) { alert("القسم ده موجود قبل كده"); return name; }
+  if (!(await saveCatImages({ ...settings.cat_images, [name]: "" }))) return null;
+  showMyCats();
+  return name;
+}
+$("addCat").onclick = addCategory;
+$("productForm").elements.category.addEventListener("change", async e => {
+  if (e.target.value !== "__new") return;
+  e.target.value = "";
+  const name = await addCategory();
+  if (name) fillCatSelect(name);
+});
 function showMyCats() {
-  const names = [...new Set(products.map(p => p.category))];
+  fillCatSelect();
+  const names = catNames();
   $("myCats").innerHTML = names.map(c => `<div class="card row">
     <span style="width:44px;height:44px;display:grid;place-items:center;font-size:28px">${catArt(c)}</span><span class="info">${esc(c)}</span>
-    <button class="light" data-catname="${esc(c)}">✏️ الاسم</button><button class="light" data-catphoto="${esc(c)}">📷</button></div>`).join("");
+    <button class="light" data-catname="${esc(c)}">✏️ الاسم</button><button class="light" data-catphoto="${esc(c)}">📷</button>${products.some(p => p.category === c) ? "" : `<button class="red" data-catdel="${esc(c)}">🗑️</button>`}</div>`).join("");
 }
 async function saveCatImages(cat_images) {
   const { data, error } = await db.from("settings").update({ cat_images }).eq("id", 1).select();
@@ -381,16 +414,23 @@ async function saveCatImages(cat_images) {
 }
 let catFor = null;
 $("myCats").onclick = async e => {
-  const { catname, catphoto } = e.target.dataset;
+  const { catname, catphoto, catdel } = e.target.dataset;
+  if (catdel) {
+    if (!confirm("تحذف قسم " + catdel + "؟")) return;
+    const images = { ...settings.cat_images };
+    delete images[catdel];
+    if (await saveCatImages(images)) showMyCats();
+    return;
+  }
   if (catphoto) { catFor = catphoto; $("catPick").click(); return; }
   if (!catname) return;
   const name = prompt("اسم القسم الجديد", catname)?.trim();
   if (!name || name === catname) return;
-  if (products.some(p => p.category === name) && !confirm("فيه قسم بالاسم ده، ندمج الاتنين؟")) return;
+  if (catNames().includes(name) && !confirm("فيه قسم بالاسم ده، ندمج الاتنين؟")) return;
   const { error } = await db.from("products").update({ category: name }).eq("category", catname);
   if (fail(error)) return;
-  if (catImage(catname)) {
-    const images = { ...settings.cat_images, [name]: catImage(name) || catImage(catname) };
+  if (settings.cat_images && catname in settings.cat_images) {
+    const images = { ...settings.cat_images, [name]: catImage(name) || catImage(catname) || "" };
     delete images[catname];
     await saveCatImages(images);
   }
@@ -417,7 +457,7 @@ document.addEventListener("click", e => {
   const name = e.target.dataset.more;
   if (!name) return;
   limits[name].n += limits[name].size;
-  ({ shop: showProducts, mine: showMyProducts, stock: showStock, clients: showClients })[name]();
+  ({ shop: showProducts, mine: showMyProducts, stock: showStock, clients: showClients, counted: showCoverage, uncounted: showCoverage })[name]();
 });
 
 function showProducts() {
@@ -772,9 +812,10 @@ async function loadOrders() {
 
 function showMyProducts() {
   const q = plain($("mySearch").value.trim());
-  const mine = products.filter(p => plain(p.name + " " + p.category).includes(q) && (!$("onlyOut").checked || p.available === false));
+  const mine = products.filter(p => plain(p.name + " " + p.category + " " + (p.barcode || "")).includes(q) && (!$("onlyOut").checked || p.available === false));
   $("myProducts").innerHTML = firstBatch("mine", q + $("onlyOut").checked, mine, 30).map(p => `<div class="card">
     <div class="row">${pic(p)}<span class="info">${esc(p.name)} - ${money(p.price)}${p.by_weight ? " / كيلو" : ""}</span><span class="muted">${p.available !== false ? "متاح" : "خلصان"}</span></div>
+    ${p.barcode && products.some(x => x.id !== p.id && x.barcode === p.barcode) ? '<div class="warn">⚠️ الباركود ده متكرر على أكتر من صنف، غيّره أو احذف المكرر</div>' : ""}
     <button class="light" data-photo="${p.id}">📷 صورة</button>
     <button class="light" data-weigh="${p.id}">⚖️ ${p.by_weight ? "خليه بالقطعة" : "بيع بالوزن"}</button>
     <button class="light" data-rename="${p.id}">✏️ الاسم</button>
@@ -880,6 +921,12 @@ $("productForm").onsubmit = async e => {
     category: f.category.value.trim(), available: true, by_weight: f.by_weight.checked,
     ...(f.elements.barcode.value.trim() ? { barcode: latin(f.elements.barcode.value) } : {})
   };
+  if (row.barcode) {
+    // نتأكد من قاعدة البيانات نفسها قبل الإضافة
+    const used = await db.from("products").select("name").eq("barcode", row.barcode).limit(1);
+    if (fail(used.error)) return;
+    if (used.data.length) { checkNewCode(); return alert("مش هينفع تضيف: الباركود ده على صنف " + used.data[0].name); }
+  }
   const file = f.photo.files[0];
   if (file) {
     row.image_url = await uploadPhoto(file);
@@ -906,6 +953,7 @@ async function route() {
   showTotals(cartItems());
   $("owner").hidden = !owner;
   $("nav").hidden = owner;
+  document.querySelector("header").classList.toggle("owner", owner);
   document.querySelector("header h1").textContent = owner ? "👤 لوحة صاحب المحل" : "🛒 سوبر ماركت ابوالنجا";
   if (!owner) { abuLockClose(); $("bill").hidden = true; $("buyView").hidden = true; return; }
   const { data } = await db.auth.getSession();
@@ -992,7 +1040,7 @@ function showStock() {
     <div>الربح المتوقع: <b class="price">${money(atSale - atCost)}</b></div><div class="muted">للأصناف اللي ليها كمية وسعر جملة</div>`;
 
   const q = plain($("stockSearch").value.trim());
-  const list = products.filter(p => plain(p.name).includes(q) && (!$("onlyLow").checked || isLow(inventory[p.id])));
+  const list = products.filter(p => plain(p.name + " " + (p.barcode || "")).includes(q) && (!$("onlyLow").checked || isLow(inventory[p.id])));
   $("stockList").innerHTML = firstBatch("stock", q + $("onlyLow").checked, list, 30).map(p => {
     const v = inventory[p.id] || { stock: 0, cost: 0, low: 0 };
     const profit = v.cost > 0 ? Number(p.price) - v.cost : null;
@@ -1019,39 +1067,88 @@ $("stockList").onclick = async e => {
   if (!fail((await db.from("inventory").upsert(row)).error)) loadStock();
 };
 $("stockSearch").oninput = $("onlyLow").onchange = showStock;
+function searchByCode(box, check, show) {
+  scan(code => {
+    $(check).checked = false; $(box).value = latin(code); show();
+    if (!codeOwner(code)) alert("مفيش صنف بالباركود ده: " + latin(code));
+  });
+}
+$("camMy").onclick = () => searchByCode("mySearch", "onlyOut", showMyProducts);
+$("camStock").onclick = () => searchByCode("stockSearch", "onlyLow", showStock);
 $("lowAlert").onclick = () => {
   $("onlyLow").checked = true; showStock();
   $("tabs").querySelector('[data-tab="Stock"]').click();
 };
 
 /* التقرير: من الطلبات اللي اتسلمت */
-let period = "day";
+let period = "day", pickedDay = null;
+const openBills = new Set();
+const dayKey = t => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+const dayStart = key => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d); };
+const dayName = key => dayStart(key).toLocaleDateString("ar-EG", { weekday: "long", day: "numeric", month: "numeric", year: "numeric" });
+const periodBar = () => `<div style="display:flex;gap:6px;margin-bottom:8px">${[["day", "النهارده"], ["month", "الشهر ده"], ["all", "الكل"], ["days", "📅 الأيام"]]
+  .map(([k, t]) => `<button data-period="${k}" class="${k === period || (k === "days" && period === "date") ? "" : "light"}" style="flex:1;padding:10px 4px">${t}</button>`).join("")}</div>`;
+// سجل الأيام: سطر لكل يوم
+async function loadDays() {
+  const [sales, orders, spent] = await Promise.all([
+    fetchAll(() => db.from("sales").select("*").order("id")),
+    fetchAll(() => db.from("orders").select("id,customer_name,created_at").order("id")),
+    fetchAll(() => db.from("expenses").select("*").order("id"))]);
+  if (period !== "days") return;
+  if (sales.error || orders.error) { $("report").innerHTML = periodBar() + '<p class="warn">' + esc((sales.error || orders.error).message) + "</p>"; return; }
+  const days = {};
+  const at = t => days[dayKey(t)] ??= { bills: new Set(), orders: 0, goods: 0, delivery: 0, profit: 0, spent: 0 };
+  for (const r of sales.data) {
+    const d = at(r.sold_at), value = r.price * r.qty;
+    d.bills.add(r.order_id);
+    if (r.product_id === "delivery") { d.delivery += value; continue; }
+    d.goods += value;
+    if (r.cost !== null) d.profit += value - r.cost * r.qty;
+  }
+  for (const o of orders.data) if (o.customer_name !== COUNTER) at(o.created_at).orders++;
+  for (const x of spent.data || []) at(x.spent_at).spent += Number(x.amount);
+  $("report").innerHTML = periodBar() + `<label class="muted">اختار يوم معين<input type="date" id="dayPick"></label>` +
+    (Object.keys(days).sort().reverse().map(k => { const d = days[k], net = d.profit + d.delivery - d.spent;
+      return `<div class="card" data-day="${k}" style="cursor:pointer"><b>📅 ${dayName(k)}</b>
+        <div>أوردرات: ${d.orders} | فواتير: ${d.bills.size}</div><div>الداخل: <b>${money(d.goods + d.delivery)}</b></div>
+        <div>صافي الربح: <b class="${net < 0 ? "warn" : "price"}">${money(net)}</b></div><div class="muted">دوس تشوف تفاصيل اليوم</div></div>`; }).join("") || '<p class="muted">لسه مفيش أيام.</p>');
+}
 async function loadReport() {
   $("report").innerHTML = '<p class="muted">جاري الحساب...</p>';
+  if (period === "days") return loadDays();
   const now = new Date();
-  const from = period === "day" ? new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const from = period === "date" ? dayStart(pickedDay)
+    : period === "day" ? new Date(now.getFullYear(), now.getMonth(), now.getDate())
     : period === "month" ? new Date(now.getFullYear(), now.getMonth(), 1) : new Date(0);
-  const { data, error } = await fetchAll(() => db.from("sales").select("*").gte("sold_at", from.toISOString()).order("id"));
+  const to = new Date(2100, 0, 1);
+  if (period === "date") { to.setTime(from.getTime()); to.setDate(to.getDate() + 1); }
+  const until = to.toISOString();
+  const { data, error } = await fetchAll(() => db.from("sales").select("*").gte("sold_at", from.toISOString()).lt("sold_at", until).order("id"));
   if (error) { $("report").innerHTML = '<p class="warn">التقرير محتاج تشغّل ملف stock.sql في Supabase. ' + esc(error.message) + "</p>"; return; }
-  const got = await fetchAll(() => db.from("orders").select("*").gte("delivered_at", from.toISOString()).order("id"));
+  const got = await fetchAll(() => db.from("orders").select("*").gte("delivered_at", from.toISOString()).lt("delivered_at", until).order("id"));
   const gotList = got.data || [];
-  const ready = await db.from("orders").select("id", { count: "exact", head: true }).gte("done_at", from.toISOString());
+  const ready = await db.from("orders").select("id", { count: "exact", head: true }).gte("done_at", from.toISOString()).lt("done_at", until);
   const gotTotal = gotList.reduce((t, o) => t + Number(o.total), 0);
   const gotFee = gotList.reduce((t, o) => t + (Array.isArray(o.items) ? o.items : []).filter(i => i.id === "delivery").reduce((x, i) => x + Number(i.price), 0), 0);
   // الفاتورة = كل طلب أو بيعة كاشير اتسجلت مبيعاتها
-  const counter = await fetchAll(() => db.from("orders").select("id").eq("customer_name", COUNTER).gte("created_at", from.toISOString()).order("id"));
+  const counter = await fetchAll(() => db.from("orders").select("id").eq("customer_name", COUNTER).gte("created_at", from.toISOString()).lt("created_at", until).order("id"));
   const counterIds = new Set((counter.data || []).map(o => String(o.id)));
   const bills = {};
   for (const r of data) bills[r.order_id] = (bills[r.order_id] || 0) + r.price * r.qty;
   const all = Object.entries(bills), cash = all.filter(([id]) => counterIds.has(String(id))), online = all.filter(([id]) => !counterIds.has(String(id)));
   const billsSum = list => list.reduce((t, [, v]) => t + v, 0);
   // الأوردرات = طلبات الزبائن (من غير بيع الكاشير)
-  const placed = await fetchAll(() => db.from("orders").select("id,customer_name,status,delivery,done_at,delivered_at").neq("customer_name", COUNTER).gte("created_at", from.toISOString()).order("id"));
+  const placed = await fetchAll(() => db.from("orders").select("id,customer_name,status,delivery,done_at,delivered_at").neq("customer_name", COUNTER).gte("created_at", from.toISOString()).lt("created_at", until).order("id"));
   const orders = placed.data || [];
   const names = new Map(orders.map(o => [String(o.id), o.customer_name]));
-  const billList = all.sort(([a], [b]) => b - a).slice(0, 30).map(([id, v]) => `<div class="row" style="padding:6px 0;border-top:1px solid #eee">
+  all.sort(([x], [y]) => y - x);
+  const billRow = ([id, v]) => `<div class="row" style="padding:6px 0;border-top:1px solid #eee">
     <span data-openbtn="${esc(id)}" style="cursor:pointer;flex:1"><b style="font-size:17px">📂 فاتورة #${esc(id)}</b><br><span class="muted">${counterIds.has(String(id)) ? "كاشير" : esc(names.get(String(id)) || "طلب")}</span></span>
-    <b>${money(v)}</b><button class="red" data-delbill="${esc(id)}">🗑️ امسح</button></div>`).join("");
+    <b>${money(v)}</b><button class="red" data-delbill="${esc(id)}">🗑️ امسح</button></div>`;
+  const billGroup = (key, label, list) => `<details data-group="${key}" ${openBills.has(key) ? "open" : ""} style="border-top:1px solid #eee">
+    <summary>📁 <b>${label} (${list.length})</b> — ${money(billsSum(list))}</summary>
+    ${list.slice(0, 100).map(billRow).join("") || '<p class="muted">مفيش فواتير.</p>'}
+    ${list.length > 100 ? '<p class="muted">ظاهر آخر 100 بس. للأقدم افتح اليوم من "الأيام".</p>' : ""}</details>`;
   const cancelled = orders.filter(o => o.status === "ملغي").length;
   const finished = orders.filter(o => o.status === "اتسلم" && !onWay(o)).length;
   const count = (label, n) => `<div class="row" style="padding:4px 0"><span>${label}</span><b>${placed.error ? "—" : n}</b></div>`;
@@ -1068,14 +1165,13 @@ async function loadReport() {
     cost += r.cost * r.qty; profit += value - r.cost * r.qty;
   }
   const line = (label, v) => `<div class="row" style="padding:4px 0"><span>${label}</span><b>${money(v)}</b></div>`;
-  const spent = await fetchAll(() => db.from("expenses").select("*").gte("spent_at", from.toISOString()).order("id"));
+  const spent = await fetchAll(() => db.from("expenses").select("*").gte("spent_at", from.toISOString()).lt("spent_at", until).order("id"));
   const exp = expenseSums(spent.data || []);
   const expCard = spent.error ? "" : `<div class="card">${line("👷 موظفين", exp.salary)}${line("🗑️ هوالك", exp.waste)}${line("🧾 مصروفات", exp.other)}
     ${line("إجمالي مصاريف المحل", exp.total)}<hr><div class="row" style="font-size:19px"><b>صافي الربح</b><b class="${profit + delivery - exp.total < 0 ? "warn" : "price"}">${money(profit + delivery - exp.total)}</b></div>
     <div class="muted">الربح + التوصيل − المصاريف</div></div>`;
   const rows = Object.values(per).sort((a, b) => b.profit - a.profit);
-  $("report").innerHTML = `<div style="display:flex;gap:6px;margin-bottom:8px">${[["day", "النهارده"], ["month", "الشهر ده"], ["all", "الكل"]]
-      .map(([k, t]) => `<button data-period="${k}" class="${k === period ? "" : "light"}" style="flex:1">${t}</button>`).join("")}</div>
+  $("report").innerHTML = periodBar() + (period === "date" ? `<h2>📅 ${dayName(pickedDay)}</h2>` : "") + `
     <div class="card">${count("📦 <b>عدد الأوردرات</b>", orders.length)}<hr>${count("✅ اتوصلت أو اتسلمت", finished)}${count("⏳ لسه ماخلصتش", orders.length - finished - cancelled)}${count("❌ ملغية", cancelled)}</div>
     <div class="card">${line("مبيعات الأصناف", goods)}${line("دخل التوصيل", delivery)}${line("إجمالي الداخل", goods + delivery)}<hr>
       ${line("تكلفة البضاعة بالجملة", cost)}${line("ربح الأصناف", profit)}${line("الربح + التوصيل", profit + delivery)}
@@ -1083,7 +1179,7 @@ async function loadReport() {
     ${expCard}
     <h2>🧾 الفواتير</h2>
     <div class="card"><div class="row" style="padding:4px 0"><span>عدد الفواتير</span><b>${all.length}</b></div>
-      ${line("إجمالي الفواتير", billsSum(all))}${counter.error ? "" : `<hr>${line("فواتير الكاشير (" + cash.length + ")", billsSum(cash))}${line("فواتير الطلبات (" + online.length + ")", billsSum(online))}`}${billList}</div>
+      ${line("إجمالي الفواتير", billsSum(all))}${counter.error ? billGroup("all", "كل الفواتير", all) : billGroup("cash", "فواتير الكاشير", cash) + billGroup("online", "فواتير التوصيل والطلبات", online)}</div>
     <h2>📋 موظف التجهيز</h2>
     <div class="card"><div class="row"><span>طلبات جهزها</span><b>${ready.error ? "—" : ready.count ?? 0}</b></div></div>
     <h2>🛵 موظف التوصيل</h2>
@@ -1095,8 +1191,17 @@ async function loadReport() {
     '<p class="muted">بيتحسب من الطلبات اللي حالتها "تم التوصيل".</p>';
 }
 $("report").onclick = e => {
-  if (e.target.dataset.period) { period = e.target.dataset.period; loadReport(); }
+  if (e.target.dataset.period) { period = e.target.dataset.period; loadReport(); return; }
+  const day = e.target.closest("[data-day]")?.dataset.day;
+  if (day) { pickedDay = day; period = "date"; loadReport(); scrollTo(0, $("tabReport").offsetTop); }
 };
+$("report").onchange = e => {
+  if (e.target.id === "dayPick" && e.target.value) { pickedDay = e.target.value; period = "date"; loadReport(); }
+};
+$("report").addEventListener("toggle", e => {
+  const key = e.target.dataset.group;
+  if (key) e.target.open ? openBills.add(key) : openBills.delete(key);
+}, true);
 /* الباركود والكاشير والفاتورة */
 const COUNTER = "بيع المحل";
 const latin = v => String(v).trim().replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
@@ -1173,7 +1278,26 @@ function findCode(text) {
 }
 $("codeForm").onsubmit = e => { e.preventDefault(); findCode($("code").value); };
 $("camCashier").onclick = () => scan(findCode);
-$("camNew").onclick = () => scan(code => $("productForm").elements.barcode.value = code);
+const codeOwner = code => code ? products.find(p => p.barcode === latin(code)) : null;
+function checkNewCode() {
+  const p = codeOwner($("productForm").elements.barcode.value);
+  $("codeUsed").innerHTML = p ? `<div class="warn">⛔ الباركود ده موجود على صنف: ${esc(p.name)}<br>غيّر الكود، أو افتح الصنف الموجود.</div>
+    <button type="button" class="light" data-gocode="${esc(p.barcode)}">📂 افتح الصنف</button>` : "";
+  return p;
+}
+$("productForm").elements.barcode.addEventListener("input", checkNewCode);
+$("productForm").addEventListener("reset", () => $("codeUsed").innerHTML = "");
+$("codeUsed").onclick = e => {
+  const code = e.target.dataset.gocode;
+  if (!code) return;
+  $("onlyOut").checked = false; $("mySearch").value = code; showMyProducts();
+  $("mySearch").scrollIntoView();
+};
+$("camNew").onclick = () => scan(code => {
+  $("productForm").elements.barcode.value = latin(code);
+  const p = checkNewCode();
+  if (p) alert("الباركود ده موجود قبل كده على صنف: " + p.name);
+});
 $("matches").onclick = e => {
   const p = products.find(x => x.id == e.target.dataset.pick);
   if (p) { $("matches").innerHTML = ""; $("code").value = ""; addToSale(p); }
@@ -1415,7 +1539,7 @@ const lineOf = p => ({ id: String(p.id), name: p.name, kg: !!p.by_weight, barcod
 
 function showBuy() {
   $("buySupplier").value = buy.supplier;
-  $("catList").innerHTML = [...new Set(products.map(p => p.category))].map(c => `<option value="${esc(c)}">`).join("");
+  $("catList").innerHTML = catNames().map(c => `<option value="${esc(c)}">`).join("");
   // آخر صنف ضفته بيظهر فوق
   $("buyLines").innerHTML = buy.lines.map(lineHtml).reverse().join("") || '<p class="muted">امسح أول صنف في الفاتورة.</p>';
   showBuySum();
@@ -1775,7 +1899,38 @@ function countBrief(list) {
   return (line("warn", "عجز", short, less, lessSell) + line("price", "زيادة", extra, more, moreSell) ||
     '<div class="price">مفيش عجز ولا زيادة</div>') + (noCost ? `<div class="muted">${noCost} صنف من غير سعر جملة</div>` : "");
 }
+const openCover = new Set();
+let lastCounted = null;
+function showCoverage() {
+  if (!lastCounted) return;
+  const done = products.filter(p => lastCounted[p.id]).sort((a, b) => lastCounted[b.id].localeCompare(lastCounted[a.id]));
+  const left = products.filter(p => !lastCounted[p.id]);
+  const group = (key, title, list, row) => `<details class="card" data-cover="${key}" ${openCover.has(key) ? "open" : ""}>
+    <summary><b>${title} (${list.length})</b></summary>
+    ${firstBatch(key, key, list, 50).map(row).join("") || '<p class="muted">مفيش أصناف.</p>'}${moreButton(key, list.length)}</details>`;
+  $("countCover").innerHTML =
+    group("counted", "✅ أصناف تم جردها", done, p => `<div style="padding:8px 0;border-top:1px solid #eee"><b>${esc(p.name)}</b>
+      <div class="muted">اتجرد يوم ${new Date(lastCounted[p.id]).toLocaleString("ar-EG")}</div></div>`) +
+    group("uncounted", "⏳ أصناف لم تجرد بعد", left, p => `<div class="row" style="padding:8px 0;border-top:1px solid #eee">
+      <span class="info">${esc(p.name)}</span><button type="button" class="light" data-countnow="${p.id}">➕ اجرده</button></div>`);
+}
+async function loadCoverage() {
+  const { data, error } = await fetchAll(() => db.from("stocktakes").select("id,created_at,items").order("id"));
+  if (error) { $("countCover").innerHTML = '<p class="warn">' + COUNT_HELP + "</p>"; return; }
+  lastCounted = {};
+  for (const t of data) for (const i of t.items) lastCounted[i.id] = t.created_at;
+  showCoverage();
+}
+$("countCover").addEventListener("toggle", e => {
+  const key = e.target.dataset.cover;
+  if (key) e.target.open ? openCover.add(key) : openCover.delete(key);
+}, true);
+$("countCover").addEventListener("click", e => {
+  const p = products.find(x => x.id == e.target.dataset.countnow);
+  if (p) addCount(p);
+});
 async function loadCounts() {
+  loadCoverage();
   const { data, error } = await db.from("stocktakes").select("*").order("id", { ascending: false }).limit(20);
   if (error) { $("countOld").innerHTML = '<p class="warn">' + COUNT_HELP + "</p>"; return; }
   $("countOld").innerHTML = data.map(t => {

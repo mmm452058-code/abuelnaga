@@ -6,7 +6,7 @@
   const from = () => {
     const d = new Date(); d.setHours(0, 0, 0, 0);
     if (days === 30) d.setDate(1);
-    return days ? d.toISOString() : "2020-01-01T00:00:00Z";
+    return days > 0 ? d.toISOString() : "2020-01-01T00:00:00Z";
   };
   let data = null;
   function shift(s) {
@@ -18,14 +18,28 @@
       ${s.end ? `<div>${diff === null ? '<span class="muted">ماكتبش الفلوس اللي عدها</span>' : `عد: ${money(s.counted)} — ${diff === 0 ? "✅ مظبوط" : `<b class="warn">${diff > 0 ? "زيادة " : "عجز "}${money(Math.abs(diff))}</b>`}`}</div>`
         : `<button class="light" data-close="${s.id}">اقفل الوردية</button>`}</div>`;
   }
+  const openDays = new Set();
+  function byDay() {
+    const groups = {};
+    for (const s of data.shifts) (groups[dayKey(s.start)] ??= []).push(s);
+    return Object.keys(groups).sort().reverse().map(k => {
+      const list = groups[k];
+      return `<details data-shiftday="${k}" ${openDays.has(k) ? "open" : ""}><summary class="card"><b>📅 ${dayName(k)}</b>
+        <div>ورديات: ${list.length} | فواتير: ${list.reduce((t, s) => t + Number(s.bills), 0)} | البيع: <b>${money(list.reduce((t, s) => t + Number(s.sales), 0))}</b></div></summary>${list.map(shift).join("")}</details>`;
+    }).join("");
+  }
+  box.addEventListener("toggle", e => {
+    const k = e.target.dataset.shiftday;
+    if (k) e.target.open ? openDays.add(k) : openDays.delete(k);
+  }, true);
   function draw() {
     const list = [...data.customers].sort((a, b) => b[sortBy] - a[sortBy]);
     box.innerHTML = `<h2>👤 الكاشيرية</h2><div class="card">
       ${data.cashiers.map(c => `<div class="row" style="padding:5px 0"><span>${esc(c.name)}${c.active ? "" : " (موقوف)"}</span>
         <span><button class="light" data-pin="${c.id}">تغيير الرمز</button> <button class="${c.active ? "red" : "light"}" data-active="${c.id}" data-to="${!c.active}">${c.active ? "وقف" : "رجّع"}</button></span></div>`).join("")}
       <button data-new style="width:100%">➕ كاشير جديد</button></div>
-      <div style="display:flex;gap:6px">${[[1, "النهارده"], [30, "الشهر"], [0, "الكل"]].map(([d, t]) => `<button data-days="${d}" class="${d === days ? "" : "light"}" style="flex:1">${t}</button>`).join("")}</div>
-      <h2>🕒 الورديات</h2>${data.shifts.map(shift).join("") || '<p class="muted">مفيش ورديات.</p>'}
+      <div style="display:flex;gap:6px">${[[1, "النهارده"], [30, "الشهر"], [0, "الكل"], [-1, "📅 الأيام"]].map(([d, t]) => `<button data-days="${d}" class="${d === days ? "" : "light"}" style="flex:1">${t}</button>`).join("")}</div>
+      <h2>🕒 الورديات</h2>${(days < 0 ? byDay() : data.shifts.map(shift).join("")) || '<p class="muted">مفيش ورديات.</p>'}
       <h2>📱 عملاء الكاشير (${list.length} رقم)</h2>
       <div style="display:flex;gap:6px;margin-bottom:8px"><button data-sort="bills" class="${sortBy === "bills" ? "" : "light"}" style="flex:1">أكتر رقم اشترى</button><button data-sort="total" class="${sortBy === "total" ? "" : "light"}" style="flex:1">أكتر رقم سحب فلوس</button></div>
       ${list.map((c, n) => `<div class="card"><div class="row"><b>${n + 1}. <span dir="ltr">${esc(c.phone)}</span> ${esc(c.name)}</b></div>
