@@ -41,6 +41,7 @@ label{display:block;padding:4px 0}
     <button id="logout" class="light">خروج</button>
     <p id="msg" class="warn"></p>
     <div class="card">
+      <label><input type="checkbox" id="stockless"> <b>أصناف موجودة في المحل (من غير كمية)</b></label>
       <input id="supplier" placeholder="اسم المورد" maxlength="80">
       <form id="addForm">
         <input id="code" placeholder="الباركود أو اسم الصنف" autocomplete="off">
@@ -49,7 +50,7 @@ label{display:block;padding:4px 0}
       <div id="matches"></div>
     </div>
     <div id="lines"></div>
-    <div class="card">
+    <div class="card" id="paperCard">
       <div id="sum"></div>
       <label class="muted">إجمالي الفاتورة الورق<input id="paper" inputmode="decimal" autocomplete="off"></label>
       <div id="diff"></div>
@@ -85,6 +86,7 @@ const qtyOk = l => num(l.qty) > 0 && (l.kg || Number.isInteger(num(l.qty)));
 // الجديد محتاج قسم وصورة، والقديم محتاج صورة لو مالوش
 const needsPhoto = l => !l.id || products.find(p => p.id === l.id)?.img === false;
 const missing = l => !l.id && !l.name.trim() ? "اسم الصنف" : !l.id && !l.category ? "القسم" : needsPhoto(l) && !l.image ? "صورة الصنف"
+  : draft.stockless ? (l.id ? "الصنف ده متسجل قبل كده، شيله" : !(num(l.price) > 0) ? "سعر البيع" : l.cost && !(num(l.cost) >= 0) ? "سعر الشراء" : "")
   : !qtyOk(l) ? "الكمية" : !(num(l.total) > 0) ? "سعر الشراء" : "";
 const lineOk = l => !missing(l);
 let categories = [];
@@ -97,6 +99,8 @@ const unitText = l => qtyOk(l) && num(l.total) > 0 ? (l.kg ? "الكيلو" : "�
 
 function showSum() {
   const left = draft.lines.filter(l => !lineOk(l)).length;
+  $("supplier").hidden = $("paperCard").hidden = !!draft.stockless;
+  $("save").textContent = draft.stockless ? "✅ حفظ الأصناف (" + draft.lines.length + ")" : "✅ حفظ الفاتورة وإضافتها للمخزن";
   $("sum").innerHTML = `<div class="row"><span>عدد الأصناف</span><b>${draft.lines.length}</b></div>
     <div class="row" style="font-size:20px;padding:6px 0"><b>إجمالي اللي دخلته</b><b>${money(total())}</b></div>` +
     (left ? `<div class="warn">فيه ${left} صنف لسه ناقص</div>` : "");
@@ -105,7 +109,11 @@ function showSum() {
   $("diff").textContent = !(paper > 0) ? "" : !diff ? "✅ مظبوط مع الفاتورة الورق"
     : "⚠️ فيه فرق " + money(Math.abs(diff)) + (diff > 0 ? " (اللي دخلته أكتر من الورق)" : " (اللي دخلته أقل من الورق)");
 }
+const priceFields = l => l.id ? '<div class="warn">الصنف ده متسجل قبل كده، شيله من هنا</div><div data-unit></div>'
+  : `<label class="muted">سعر البيع ${l.kg ? "للكيلو" : "للحبة"}<input data-f="price" value="${esc(l.price)}" inputmode="decimal" autocomplete="off"></label>
+    <label class="muted">سعر الشراء ${l.kg ? "للكيلو" : "للحبة"} (اختياري)<input data-f="cost" value="${esc(l.cost)}" inputmode="decimal" autocomplete="off"></label><div data-unit></div>`;
 function show() {
+  $("stockless").checked = !!draft.stockless;
   $("supplier").value = draft.supplier; $("paper").value = draft.paper;
   // آخر صنف فوق، والترقيم بترتيب الفاتورة
   $("lines").innerHTML = draft.lines.map((l, n) => `<div class="card" data-line="${n}">
@@ -115,17 +123,18 @@ function show() {
       ${catSelect(l)}
       <label><input type="checkbox" data-kg ${l.kg ? "checked" : ""}> بيتباع بالوزن</label>`}
     ${photoBox(l)}
-    <label class="muted">${l.kg ? "الكمية كلها بالكيلو" : "الكمية كلها بالحبة"}<input data-f="qty" value="${esc(l.qty)}" inputmode="decimal" autocomplete="off"></label>
+    ${draft.stockless ? priceFields(l) : `<label class="muted">${l.kg ? "الكمية كلها بالكيلو" : "الكمية كلها بالحبة"}<input data-f="qty" value="${esc(l.qty)}" inputmode="decimal" autocomplete="off"></label>
     <label class="muted">سعر شراء الكمية كلها<input data-f="total" value="${esc(l.total)}" inputmode="decimal" autocomplete="off"></label>
-    <div class="muted" data-unit>${unitText(l)}</div></div>`).reverse().join("") || '<p class="muted">امسح أول صنف في الفاتورة.</p>';
+    <div class="muted" data-unit>${unitText(l)}</div>`}</div>`).reverse().join("") || '<p class="muted">امسح أول صنف في الفاتورة.</p>';
   showSum();
 }
 function focusLine(n) {
   const card = $("lines").querySelector(`[data-line="${n}"]`);
   card?.scrollIntoView({ block: "center" });
-  card?.querySelector(draft.lines[n].id || draft.lines[n].name ? '[data-f="qty"]' : '[data-f="name"]').focus();
+  card?.querySelector(!draft.lines[n].id && !draft.lines[n].name ? '[data-f="name"]' : draft.stockless ? '[data-f="price"]' : '[data-f="qty"]')?.focus();
 }
 function addLine(line) {
+  if (draft.stockless && line.id) return alert(line.name + " متسجل قبل كده، مش محتاج تضيفه");
   let n = line.id ? draft.lines.findIndex(l => l.id === line.id)
     : line.barcode ? draft.lines.findIndex(l => !l.id && latin(l.barcode) === line.barcode) : -1;
   if (n < 0) { n = draft.lines.push(line) - 1; keep(); show(); }
@@ -172,7 +181,7 @@ $("lines").oninput = e => {
   if (!f) return;
   const card = e.target.closest("[data-line]"), l = draft.lines[card.dataset.line];
   l[f] = e.target.value;
-  card.querySelector("[data-unit]").textContent = unitText(l);
+  card.querySelector("[data-unit]").textContent = draft.stockless ? "" : unitText(l);
   keep(); showSum();
 };
 async function addPhoto(l, file) {
@@ -208,15 +217,17 @@ $("lines").onclick = e => {
   if (n === undefined || !confirm("تشيل الصنف ده؟")) return;
   draft.lines.splice(Number(n), 1); keep(); show();
 };
+$("stockless").onchange = e => { draft.stockless = e.target.checked; keep(); show(); };
 $("supplier").oninput = e => { draft.supplier = e.target.value; keep(); };
 $("paper").oninput = e => { draft.paper = e.target.value; keep(); showSum(); };
-function reset() { draft = empty(); keep(); $("matches").innerHTML = ""; show(); }
+function reset() { draft = { ...empty(), stockless: draft.stockless }; keep(); $("matches").innerHTML = ""; show(); }
 $("clear").onclick = () => { if (confirm("تمسح الفاتورة دي كلها؟")) reset(); };
 
 $("save").onclick = async () => {
   if (!draft.lines.length) return alert("الفاتورة فاضية");
   const bad = draft.lines.findIndex(l => !lineOk(l));
   if (bad >= 0) { focusLine(bad); return alert("الصنف رقم " + (bad + 1) + " ناقص: " + missing(draft.lines[bad])); }
+  if (draft.stockless) return saveStockless();
   const paper = num(draft.paper);
   if (!(paper > 0)) { $("paper").focus(); return alert("اكتب إجمالي الفاتورة الورق"); }
   const same = Math.abs(total() - paper) < 0.005;
@@ -229,6 +240,17 @@ $("save").onclick = async () => {
   reset(); loadProducts();
   alert("اتحفظت الفاتورة #" + data + " ودخلت المخزن ✅");
 };
+
+async function saveStockless() {
+  if (!confirm("تحفظ " + draft.lines.length + " صنف من غير كمية؟")) return;
+  $("save").disabled = true;
+  const items = draft.lines.map(l => ({ name: l.name.trim(), kg: l.kg, barcode: latin(l.barcode), category: l.category, image: l.image, price: num(l.price), cost: l.cost ? num(l.cost) : 0 }));
+  const { data, error } = await db.rpc("add_stock_items", { p_items: items });
+  $("save").disabled = false;
+  if (error) return alert(error.code === "PGRST202" ? "لازم تشغّل ملف noqty.sql في Supabase الأول" : "ماتحفظتش: " + error.message);
+  reset(); loadProducts();
+  alert("اتحفظ " + data + " صنف ✅");
+}
 
 async function scan() {
   if (!window.Html5Qrcode) {
