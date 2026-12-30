@@ -965,7 +965,7 @@ async function route() {
     $("panel").hidden = false;
     pushRegister(db, false).then(on => { if (on) $("sound").textContent = "🔔 الإشعارات شغالة"; }).catch(() => {});
     chat.load();
-    await loadProducts(); loadOrders(); loadStock();
+    await loadProducts(); loadOrders(); loadStock(); autoBackup();
   }
 }
 
@@ -1482,6 +1482,23 @@ async function backup(what) {
   download("abuelnaga-backup-" + day + ".json", "application/json", JSON.stringify(all));
   store("abu_backup_at", all.made_at);
   showBackupDate();
+}
+// نسخة تلقائية: أول مرة تفتح فيها الإدارة كل يوم
+let autoBusy = false;
+async function autoBackup() {
+  const at = store("abu_backup_at"), today = new Date().toDateString();
+  if (autoBusy || (at && new Date(at).toDateString() === today)) return;
+  autoBusy = true;
+  try {
+    await backup("all");
+    const note = document.createElement("div");
+    note.className = "card";
+    note.style.cssText = "position:fixed;left:12px;right:12px;bottom:16px;z-index:30;max-width:576px;margin:auto;border:2px solid #2f9e57";
+    note.textContent = "💾 نزلت نسخة احتياطية النهارده، هتلاقيها في التنزيلات.";
+    document.body.appendChild(note);
+    setTimeout(() => note.remove(), 6000);
+  } catch (e) { $("backupInfo").textContent = "⚠️ النسخة التلقائية ماكملتش: " + e.message; }
+  autoBusy = false;
 }
 $("tabReport").addEventListener("click", async e => {
   const what = e.target.dataset.backup;
