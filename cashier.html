@@ -66,6 +66,7 @@ td input{width:100px;margin:0;text-align:center;font-weight:bold}
   <section>
     <form id="codeForm" class="card">
       <input id="code" placeholder="امسح الباركود أو اكتب اسم الصنف ثم Enter" autocomplete="off">
+      <button type="button" id="cam" class="light" style="width:100%">📷 امسح بكاميرا الموبايل</button>
       <div id="matches"></div>
     </form>
     <div class="card">
@@ -105,6 +106,7 @@ td input{width:100px;margin:0;text-align:center;font-weight:bold}
   <button id="testPrint" class="light" style="width:100%;margin-top:8px">اطبع ورقة تجربة</button>
   <button id="closeModal" style="width:100%;margin-top:8px">تم</button>
 </div></div>
+<div id="scanner" hidden style="position:fixed;inset:0;z-index:20;background:#000e;padding:20px;text-align:center"><div id="reader" style="max-width:500px;margin:auto;background:#fff"></div><button id="closeScan" class="red" style="margin-top:12px">إغلاق الكاميرا</button></div>
 <div id="receipt"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -288,6 +290,36 @@ async function sell() {
 }
 $("sell").onclick = sell;
 $("again").onclick = () => last && printPage(bill(last));
+
+// كاميرا الموبايل
+let scanner = null, onCode = null;
+async function scan() {
+  if (!window.Html5Qrcode) {
+    const ok = await new Promise(r => {
+      const el = document.createElement("script");
+      el.src = "https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js";
+      el.onload = () => r(true); el.onerror = () => r(false);
+      document.head.appendChild(el);
+    });
+    if (!ok) return alert("مقدرناش نفتح قارئ الباركود، اتأكد من النت");
+  }
+  onCode = find; $("scanner").hidden = false;
+  scanner = new Html5Qrcode("reader");
+  try {
+    await scanner.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 250, height: 150 } }, code => {
+      if (!onCode) return;
+      const f = onCode; onCode = null;
+      navigator.vibrate?.(100); stopScan(); f(code);
+    });
+  } catch (e) { stopScan(); alert("اسمح للموقع يستخدم الكاميرا"); }
+}
+async function stopScan() {
+  $("scanner").hidden = true; onCode = null;
+  const c = scanner; scanner = null;
+  try { await c?.stop(); c?.clear(); } catch (e) {}
+}
+$("cam").onclick = scan;
+$("closeScan").onclick = stopScan;
 
 // الأجهزة
 $("devices").onclick = () => {
