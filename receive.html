@@ -194,7 +194,7 @@ async function addPhoto(l, file) {
     ctx.drawImage(img, 0, 0, c.width, c.height);
     const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.8));
     const path = "recv-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + ".jpg";
-    const { error } = await db.storage.from("products").upload(path, blob, { contentType: "image/jpeg" });
+    const { error } = await db.storage.from("products").upload(path, blob, { contentType: "image/jpeg", cacheControl: "31536000" });
     if (error) return alert("الصورة مارفعتش: " + error.message);
     l.image = db.storage.from("products").getPublicUrl(path).data.publicUrl;
     keep(); show();
