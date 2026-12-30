@@ -1706,7 +1706,8 @@ async function loadPending() {
       <p class="${diff ? "warn" : "price"}">الفاتورة الورق: ${money(b.paper_total)} | اللي اتدخل: ${money(b.total_cost)}${diff ? " | ⚠️ فرق " + money(Math.abs(diff)) : " ✅"}</p>
       ${b.items.map(i => `<div data-item="${esc(i.id)}" style="border-top:1px solid #ddd;padding:8px 0">
         <b>${esc(i.name)}</b>${i.new ? " 🆕" : ""}
-        ${i.new ? field("name", "اسم الصنف", i.name, "text") + field("category", "القسم", "", "text").replace("<input", '<input list="catList"') : ""}
+        ${i.image ? `<img class="thumb" src="${esc(i.image)}" alt="" loading="lazy" style="display:block">` : ""}
+        ${i.new ? field("name", "اسم الصنف", i.name, "text") + field("category", "القسم", i.category || "", "text").replace("<input", '<input list="catList"') : ""}
         ${field("qty", i.kg ? "الكمية بالكيلو" : "الكمية بالحبة", i.qty)}
         ${field("total", "سعر شراء الكمية كلها", i.total)}
         ${field("price", i.kg ? "سعر بيع الكيلو" : "سعر بيع الحبة", Number(i.price) || "")}
