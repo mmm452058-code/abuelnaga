@@ -129,6 +129,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
       <button data-tab="Count" class="light" style="flex:1">📋 الجرد</button>
       <button data-tab="Expenses" class="light" style="flex:1">💸 المصاريف</button>
       <button data-tab="Clients" class="light" style="flex:1">👥 العملاء</button>
+      <button data-tab="Till" class="light" style="flex:1">💵 ورديات الكاشير</button>
       <button data-tab="Cats" class="light" style="flex:1">🗂️ الأقسام</button>
       <button data-tab="Settings" class="light" style="flex:1">🚚 التوصيل</button>
       <button data-tab="Report" class="light" style="flex:1">📊 التقرير</button>
@@ -257,6 +258,7 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
       <button class="red" data-wipe="old" style="width:100%;margin-bottom:6px">امسح اللي قبل النهارده</button>
       <button class="red" data-wipe="all" style="width:100%">امسح كل الطلبات والتقارير</button></div></div>
     <div id="tabChat" hidden></div>
+    <div id="tabTill" hidden></div>
     <div id="tabCats" hidden>
     <h2>🗂️ الأقسام</h2>
     <div id="myCats"></div>
@@ -1949,5 +1951,6 @@ $("goCart").onclick = () => { location.hash = "cart"; };
 
 loadProducts().then(() => { route(); loadSettings(); loadMine(); loadAvailable(); });
 </script>
+<script src="till.js"></script>
 </body>
 </html>
