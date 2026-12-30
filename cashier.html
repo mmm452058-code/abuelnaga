@@ -19,7 +19,8 @@ button.red{background:#b3261e}
 .card{background:#fff;border-radius:12px;padding:16px;margin-bottom:12px;box-shadow:0 1px 3px #0002}
 .box{max-width:420px;margin:40px auto}
 #sale{display:grid;grid-template-columns:1fr 360px;gap:14px;padding:14px;align-items:start}
-@media(max-width:850px){#sale{grid-template-columns:1fr}}
+@media(max-width:850px){#sale{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:500px){#sale{padding:8px}.card{padding:10px}th,td{padding:7px 2px;font-size:14px}td input{width:58px;padding:8px 2px}td button{padding:8px 10px}}
 table{width:100%;border-collapse:collapse}
 th,td{padding:9px 6px;border-bottom:1px solid #e6ebe7;text-align:right}
 td input{width:100px;margin:0;text-align:center;font-weight:bold}
@@ -66,7 +67,7 @@ td input{width:100px;margin:0;text-align:center;font-weight:bold}
   <section>
     <form id="codeForm" class="card">
       <input id="code" placeholder="امسح الباركود أو اكتب اسم الصنف ثم Enter" autocomplete="off">
-      <button type="button" id="cam" class="light" style="width:100%">📷 امسح بكاميرا الموبايل</button>
+      <button type="button" id="cam" class="light" style="width:100%">📷 امسح</button>
       <div id="matches"></div>
     </form>
     <div class="card">
