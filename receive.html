@@ -15,7 +15,7 @@ header{background:#9a4d00;color:#fff;padding:16px;text-align:center;font-size:20
 main{max-width:600px;margin:auto;padding:12px}
 .card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px #0002}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
-input:not([type=checkbox]){width:100%;padding:12px;margin:5px 0;border:1px solid #d8cfc6;border-radius:8px;font:inherit}
+select,input:not([type=checkbox]){width:100%;background:#fff;color:inherit;padding:12px;margin:5px 0;border:1px solid #d8cfc6;border-radius:8px;font:inherit}
 input[type=checkbox]{width:22px;height:22px;vertical-align:middle}
 button{padding:12px 16px;border:0;border-radius:8px;background:#9a4d00;color:#fff;font:inherit}
 button.light{background:#f6e8da;color:#9a4d00}
@@ -24,6 +24,7 @@ label{display:block;padding:4px 0}
 .muted{color:#756a60;font-size:14px}
 .warn{color:#b3261e;font-weight:bold}
 .good{color:#1f7a45;font-weight:bold}
+.photo{width:110px;height:110px;object-fit:cover;border-radius:10px;display:block;margin:6px 0}
 [hidden]{display:none!important}
 #scanner{position:fixed;inset:0;z-index:20;background:#000e;padding:20px;text-align:center}
 </style>
@@ -81,7 +82,15 @@ try { draft = JSON.parse(localStorage.getItem("abu_receive_draft")) || draft; } 
 const keep = () => { try { localStorage.setItem("abu_receive_draft", JSON.stringify(draft)); } catch (e) {} };
 
 const qtyOk = l => num(l.qty) > 0 && (l.kg || Number.isInteger(num(l.qty)));
-const lineOk = l => qtyOk(l) && num(l.total) > 0 && (l.id || l.name.trim());
+// الجديد محتاج قسم وصورة، والقديم محتاج صورة لو مالوش
+const needsPhoto = l => !l.id || products.find(p => p.id === l.id)?.img === false;
+const missing = l => !l.id && !l.name.trim() ? "اسم الصنف" : !l.id && !l.category ? "القسم" : needsPhoto(l) && !l.image ? "صورة الصنف"
+  : !qtyOk(l) ? "الكمية" : !(num(l.total) > 0) ? "سعر الشراء" : "";
+const lineOk = l => !missing(l);
+let categories = [];
+const catSelect = l => `<select data-cat><option value="">📂 اختار القسم</option>${[...new Set([...categories, l.category].filter(Boolean))].map(c => `<option value="${esc(c)}" ${c === l.category ? "selected" : ""}>${esc(c)}</option>`).join("")}<option value="__new">➕ اكتب قسم جديد...</option></select>`;
+const photoBox = l => !needsPhoto(l) ? "" : (l.image ? `<img class="photo" src="${esc(l.image)}" alt="">` : `<div class="warn">${l.id ? "الصنف ده مالوش صورة، صوّره" : "صوّر الصنف"}</div>`)
+  + `<label class="muted">📷 ${l.image ? "غيّر الصورة" : "صورة الصنف"}<input type="file" accept="image/*" data-photo></label>`;
 const total = () => Math.round(draft.lines.reduce((t, l) => t + (lineOk(l) ? num(l.total) : 0), 0) * 100) / 100;
 const unitText = l => qtyOk(l) && num(l.total) > 0 ? (l.kg ? "الكيلو" : "الحبة") + " بـ " + money(num(l.total) / num(l.qty))
   : !l.kg && num(l.qty) > 0 && !qtyOk(l) ? "الكمية بالحبة لازم رقم صحيح" : "";
@@ -103,7 +112,9 @@ function show() {
     <div class="row"><b>${n + 1}. ${l.id ? esc(l.name) : "🆕 صنف جديد"}</b><button type="button" class="light" data-drop="${n}" aria-label="شيل الصنف">🗑️</button></div>
     ${l.id ? "" : `<input data-f="name" value="${esc(l.name)}" placeholder="اسم الصنف">
       <input data-f="barcode" value="${esc(l.barcode)}" placeholder="الباركود (اختياري)" inputmode="numeric">
+      ${catSelect(l)}
       <label><input type="checkbox" data-kg ${l.kg ? "checked" : ""}> بيتباع بالوزن</label>`}
+    ${photoBox(l)}
     <label class="muted">${l.kg ? "الكمية كلها بالكيلو" : "الكمية كلها بالحبة"}<input data-f="qty" value="${esc(l.qty)}" inputmode="decimal" autocomplete="off"></label>
     <label class="muted">سعر شراء الكمية كلها<input data-f="total" value="${esc(l.total)}" inputmode="decimal" autocomplete="off"></label>
     <div class="muted" data-unit>${unitText(l)}</div></div>`).reverse().join("") || '<p class="muted">امسح أول صنف في الفاتورة.</p>';
@@ -122,12 +133,18 @@ function addLine(line) {
   focusLine(n);
 }
 const lineOf = p => ({ id: p.id, name: p.name, kg: p.kg, barcode: p.barcode, qty: "", total: "" });
-const newLine = (name, barcode) => ({ id: "", name, barcode, kg: false, qty: "", total: "" });
+const newLine = (name, barcode) => ({ id: "", name, barcode, category: "", image: "", kg: false, qty: "", total: "" });
 
 async function loadProducts() {
   const { data, error } = await db.rpc("receive_products");
   $("msg").textContent = error ? (error.code === "PGRST202" ? "لازم تشغّل ملف receive.sql في Supabase الأول" : error.message) : "";
-  if (!error) products = data;
+  if (!error) {
+    products = data;
+    const c = await db.rpc("receive_categories");
+    if (c.error) $("msg").textContent = c.error.code === "PGRST202" ? "لازم تشغّل ملف receive_photo.sql في Supabase الأول" : c.error.message;
+    else categories = c.data;
+    show();
+  }
   return !error;
 }
 async function find(text) {
@@ -158,7 +175,31 @@ $("lines").oninput = e => {
   card.querySelector("[data-unit]").textContent = unitText(l);
   keep(); showSum();
 };
+async function addPhoto(l, file) {
+  try {
+    const img = await createImageBitmap(file);
+    const scale = Math.min(1, 600 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+    const ctx = c.getContext("2d");
+    ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise(r => c.toBlob(r, "image/jpeg", 0.8));
+    const path = "recv-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + ".jpg";
+    const { error } = await db.storage.from("products").upload(path, blob, { contentType: "image/jpeg" });
+    if (error) return alert("الصورة مارفعتش: " + error.message);
+    l.image = db.storage.from("products").getPublicUrl(path).data.publicUrl;
+    keep(); show();
+  } catch (e) { alert("الصورة دي مش نافعة، جرب صورة تانية"); }
+}
 $("lines").onchange = e => {
+  const line = draft.lines[e.target.closest("[data-line]")?.dataset.line];
+  if (e.target.dataset.photo !== undefined) return e.target.files[0] && addPhoto(line, e.target.files[0]);
+  if (e.target.dataset.cat !== undefined) {
+    let value = e.target.value;
+    if (value === "__new") value = prompt("اسم القسم الجديد")?.trim() || "";
+    line.category = value; keep(); return show();
+  }
   if (e.target.dataset.kg === undefined) return;
   draft.lines[e.target.closest("[data-line]").dataset.line].kg = e.target.checked; keep(); show();
 };
@@ -175,13 +216,13 @@ $("clear").onclick = () => { if (confirm("تمسح الفاتورة دي كله�
 $("save").onclick = async () => {
   if (!draft.lines.length) return alert("الفاتورة فاضية");
   const bad = draft.lines.findIndex(l => !lineOk(l));
-  if (bad >= 0) { focusLine(bad); return alert("كمّل بيانات الصنف رقم " + (bad + 1)); }
+  if (bad >= 0) { focusLine(bad); return alert("الصنف رقم " + (bad + 1) + " ناقص: " + missing(draft.lines[bad])); }
   const paper = num(draft.paper);
   if (!(paper > 0)) { $("paper").focus(); return alert("اكتب إجمالي الفاتورة الورق"); }
   const same = Math.abs(total() - paper) < 0.005;
   if (!confirm(same ? "الفاتورة مظبوطة ✅ تحفظها؟" : "⚠️ فيه فرق عن الفاتورة الورق. متأكد إنك عاوز تحفظها كده؟")) return;
   $("save").disabled = true;
-  const items = draft.lines.map(l => ({ id: l.id, name: l.name.trim(), kg: l.kg, barcode: latin(l.barcode), qty: num(l.qty), total: num(l.total) }));
+  const items = draft.lines.map(l => ({ id: l.id, name: l.name.trim(), kg: l.kg, barcode: latin(l.barcode), qty: num(l.qty), total: num(l.total), category: l.category || "", image: l.image || "" }));
   const { data, error } = await db.rpc("add_receipt", { p_ref: draft.ref, p_supplier: draft.supplier, p_items: items, p_paper: paper });
   $("save").disabled = false;
   if (error) return alert("ماتحفظتش: " + error.message);
