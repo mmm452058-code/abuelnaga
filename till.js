@@ -67,25 +67,3 @@
     } else if (d.pin) { const pin = askPin(); if (pin !== null) run("till_save_cashier", { p_id: Number(d.pin), p_name: "", p_pin: pin }); }
     else if (d.active) { if (confirm("متأكد؟")) run("till_set_active", { p_id: Number(d.active), p_active: d.to === "true" }); }
     else if (d.close) { if (confirm("تقفل الوردية دي؟")) run("till_force_close", { p_shift: Number(d.close) }); }
-  });
-})();
-/* زرار مسح الجرد */
-new MutationObserver(() => {
-  for (const d of document.querySelectorAll("#countOld > details:not([data-del])")) {
-    d.dataset.del = 1;
-    const id = Number(d.querySelector("summary b").textContent.replace(/\D/g, ""));
-    const b = document.createElement("button");
-    b.type = "button"; b.className = "red"; b.textContent = "🗑️ مسح الجرد ده";
-    b.onclick = async () => {
-      if (!confirm("تمسح جرد #" + id + " نهائي؟ كميات المخزن مش هترجع زي ما كانت.")) return;
-      const { error } = await db.rpc("delete_stocktake", { p_id: id });
-      if (error) return alert("حصلت مشكلة: " + error.message);
-      loadCounts();
-    };
-    d.append(b);
-  }
-}).observe(document.getElementById("countOld"), { childList: true });
-select table_name, string_agg(column_name, ', ' order by ordinal_position)
-from information_schema.columns
-where table_schema = 'public'
-group by table_name;
