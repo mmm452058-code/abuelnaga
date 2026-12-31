@@ -69,3 +69,19 @@
     else if (d.close) { if (confirm("تقفل الوردية دي؟")) run("till_force_close", { p_shift: Number(d.close) }); }
   });
 })();
+/* زرار مسح الجرد */
+new MutationObserver(() => {
+  for (const d of document.querySelectorAll("#countOld > details:not([data-del])")) {
+    d.dataset.del = 1;
+    const id = Number(d.querySelector("summary b").textContent.replace(/\D/g, ""));
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "red"; b.textContent = "🗑️ مسح الجرد ده";
+    b.onclick = async () => {
+      if (!confirm("تمسح جرد #" + id + " نهائي؟ كميات المخزن مش هترجع زي ما كانت.")) return;
+      const { error } = await db.rpc("delete_stocktake", { p_id: id });
+      if (error) return alert("حصلت مشكلة: " + error.message);
+      loadCounts();
+    };
+    d.append(b);
+  }
+}).observe(document.getElementById("countOld"), { childList: true });
