@@ -85,3 +85,7 @@ new MutationObserver(() => {
     d.append(b);
   }
 }).observe(document.getElementById("countOld"), { childList: true });
+select table_name, string_agg(column_name, ', ' order by ordinal_position)
+from information_schema.columns
+where table_schema = 'public'
+group by table_name;
