@@ -450,3 +450,18 @@
     } finally { b.disabled = false; }
   });
 })();
+
+// إدارة: مربع عدد الأصناف فوق البحث
+(() => {
+  const box = document.createElement("div");
+  box.className = "card"; box.id = "itemsCount"; box.style.textAlign = "center";
+  $("mySearch").before(box);
+  const paint = () => {
+    const out = products.filter(isOut).length, none = products.filter(p => !isOut(p) && noQty(p)).length;
+    const part = (label, n, cls) => `<div style="flex:1"><b class="${cls}" style="font-size:19px">${n}</b><div class="muted">${label}</div></div>`;
+    box.innerHTML = `<div class="muted">📦 عدد جميع الأصناف</div><b style="font-size:34px;color:#14653a">${products.length}</b>` +
+      (invReady ? `<div style="display:flex;gap:6px;border-top:1px solid #eee;margin-top:8px;padding-top:8px">${part("متاح", products.length - out - none, "price")}${part("نفدت الكمية", out, "warn")}${part("من غير كمية", none, "warn")}</div>` : "");
+  };
+  new MutationObserver(paint).observe($("myProducts"), { childList: true });
+  paint();
+})();
