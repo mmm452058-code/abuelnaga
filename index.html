@@ -193,7 +193,9 @@ header:not(.owner) #waShop{margin-top:10px}
       <button type="button" id="camNew" class="light">📷 امسح الباركود</button>
       <label><input name="by_weight" type="checkbox"> بيتباع بالوزن (السعر للكيلو)</label>
       <label class="muted">صورة الصنف (اختياري)<input name="photo" type="file" accept="image/*"></label>
-      <button>إضافة</button>
+      <label style="display:block;margin:8px 0"><input id="nextCam" type="checkbox" checked> افتح الكاميرا للصنف اللي بعده على طول</label>
+      <button id="addItem" style="width:100%">إضافة</button>
+      <div id="addedMsg" class="price" role="status"></div>
     </form>
     <h2>🏷️ الأصناف</h2>
     <input id="mySearch" placeholder="🔍 دور بالاسم أو الباركود...">
@@ -1066,9 +1068,22 @@ $("myProducts").onclick = async e => {
   if (!fail(result.error)) loadProducts();
 };
 
+// إضافة أصناف ورا بعض: القسم والتنبيه بيفضلوا، والكاميرا تفتح للي بعده
+let scanned = false;
+$("nextCam").checked = store("abu_next_cam") !== false;
+$("nextCam").onchange = () => store("abu_next_cam", $("nextCam").checked);
 $("productForm").onsubmit = async e => {
   e.preventDefault();
-  const f = e.target;
+  if ($("addItem").disabled) return;
+  $("addItem").disabled = true; $("addItem").textContent = "⏳ بيتحفظ...";
+  let ok = false;
+  try { ok = await addItem(e.target); } catch (error) { fail(error); }
+  $("addItem").disabled = false; $("addItem").textContent = "إضافة";
+  if (!ok) return;
+  if (scanned && $("nextCam").checked) { scanned = false; $("camNew").click(); }
+  else $("productForm").scrollIntoView({ behavior: "smooth" });
+};
+async function addItem(f) {
   const row = {
     name: f.elements["name"].value.trim(), price: Number(f.price.value),
     category: f.category.value.trim(), available: true, by_weight: f.by_weight.checked,
@@ -1077,26 +1092,38 @@ $("productForm").onsubmit = async e => {
   if (row.barcode) {
     // نتأكد من قاعدة البيانات نفسها قبل الإضافة
     const used = await db.from("products").select("name").eq("barcode", row.barcode).limit(1);
-    if (fail(used.error)) return;
-    if (used.data.length) { checkNewCode(); return alert("مش هينفع تضيف: الباركود ده على صنف " + used.data[0].name); }
-  }
-  const file = f.photo.files[0];
-  if (file) {
-    row.image_url = await uploadPhoto(file);
-    if (!row.image_url) return;
+    if (fail(used.error)) return false;
+    if (used.data.length) { checkNewCode(); alert("مش هينفع تضيف: الباركود ده على صنف " + used.data[0].name); return false; }
   }
   const extra = {};
   for (const k of ["cost", "stock", "low"]) {
     const v = f.elements[k].value.trim();
     if (!v) continue;
-    if (!(num(v) >= 0)) return alert("اكتب أرقام صحيحة في الجملة والكمية");
+    if (!(num(v) >= 0)) { alert("اكتب أرقام صحيحة في الجملة والكمية"); return false; }
     extra[k] = num(v);
   }
+  const file = f.photo.files[0];
+  if (file) {
+    row.image_url = await uploadPhoto(file);
+    if (!row.image_url) return false;
+  }
   const { data, error } = await db.from("products").insert(row).select();
-  if (fail(error)) return;
-  if (Object.keys(extra).length) fail((await db.from("inventory").upsert({ product_id: String(data[0].id), ...extra })).error);
-  f.reset(); await loadProducts(); loadStock();
-};
+  if (fail(error)) return false;
+  const item = data[0];
+  const saved = !Object.keys(extra).length || !fail((await db.from("inventory").upsert({ product_id: String(item.id), ...extra })).error);
+  const keep = { category: f.category.value, low: f.elements.low.value, cam: $("nextCam").checked };
+  f.reset(); $("nextCam").checked = keep.cam;
+  // نضيفه في القايمة من غير ما نحمّل كل الأصناف من الأول
+  products.push(item);
+  inventory[item.id] = { product_id: String(item.id), stock: null, cost: 0, low: 0, ...(saved ? extra : {}) };
+  showProducts(); showMyProducts(); showMyCats(); showStock();
+  f.category.value = keep.category; f.elements.low.value = keep.low;
+  const day = new Date().toDateString(), last = store("abu_added") || {};
+  const n = last.day === day ? last.n + 1 : 1;
+  store("abu_added", { day, n });
+  $("addedMsg").textContent = "✅ اتضاف: " + item.name + (extra.stock === undefined || !saved ? " (من غير كمية)" : "") + " | ضفت النهارده " + n + " صنف";
+  return true;
+}
 
 async function route() {
   const owner = location.hash === "#owner";
@@ -1457,9 +1484,11 @@ $("codeUsed").onclick = e => {
   $("mySearch").scrollIntoView();
 };
 $("camNew").onclick = () => scan(code => {
+  scanned = true;
   $("productForm").elements.barcode.value = latin(code);
   const p = checkNewCode();
-  if (p) alert("الباركود ده موجود قبل كده على صنف: " + p.name);
+  if (p) return alert("الباركود ده موجود قبل كده على صنف: " + p.name);
+  $("productForm").elements["name"].focus();
 });
 $("matches").onclick = e => {
   const p = products.find(x => x.id == e.target.dataset.pick);
