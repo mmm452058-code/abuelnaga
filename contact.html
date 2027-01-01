@@ -22,6 +22,9 @@ label{display:block;padding:8px 0;font-size:18px}
 a.btn{display:inline-block;padding:12px 16px;border-radius:8px;background:#efe8f7;color:#6b3fa0;text-decoration:none;margin:4px 0}
 .muted{color:#66707a;font-size:14px}
 .note{color:#b3261e;font-weight:bold;margin:6px 0}
+h2{font-size:19px;margin:18px 4px 8px}
+.way{border:2px solid #6b3fa0}
+.wide{width:100%;margin-top:6px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -34,6 +37,7 @@ a.btn{display:inline-block;padding:12px 16px;border-radius:8px;background:#efe8f
     <button>دخول</button>
   </form>
   <div id="panel" hidden>
+    <button id="refresh">🔄 تحديث</button>
     <button id="sound" class="light">🔔 شغّل الإشعارات</button>
     <button id="logout" class="light">خروج</button>
     <button id="chatBtn" class="light">💬 الشات</button>
@@ -84,17 +88,25 @@ function beep() {
 
 async function load() {
   if ($("panel").hidden) return;
-  const { data, error } = await db.rpc("contact_orders");
-  $("msg").textContent = error ? error.message : "";
-  if (error) return;
+  const [{ data, error }, way] = await Promise.all([db.rpc("contact_orders"), db.rpc("contact_way")]);
+  const bad = error || (way.error && way.error.code !== "PGRST202" ? way.error : null);
+  $("msg").textContent = bad ? bad.message : "";
+  if (bad) return;
   const newest = Math.max(0, ...data.map(o => Number(o.id)));
   if (known !== null && newest > known) beep();
   known = Math.max(known ?? 0, newest);
-  const snap = JSON.stringify(data);
+  const snap = JSON.stringify([data, way.data]);
   if (snap === shown) return;
   shown = snap;
-  $("orders").innerHTML = data.filter(o => !o.delivered && o.name !== "بيع المحل").map(o => `<div class="card"><b>طلب #${esc(o.id)} - ${esc(o.name)}</b>
-    <div class="muted">${new Date(o.created_at).toLocaleString("ar-EG")} | ${o.status === "اتسلم" ? "📦 جاهز للتوصيل" : esc(o.status)}</div>
+  const going = new Set((way.data || []).map(String));
+  const isReady = o => o.delivery && ["جاهز", "اتسلم"].includes(o.status);
+  const isGoing = o => isReady(o) && going.has(String(o.id));
+  // لو way.sql لسه ماتشغلش، زرار "تم التوصيل" يفضل زي الأول
+  const buttons = o => !isReady(o) ? "" : isGoing(o) || way.error
+    ? `<button class="wide" data-done="${esc(o.id)}">✅ تم التوصيل</button>${isGoing(o) ? `<button class="wide light" data-back="${esc(o.id)}">↩️ رجّعه لجاهز</button>` : ""}`
+    : `<button class="wide" data-way="${esc(o.id)}">🛵 في الطريق</button>`;
+  const card = o => `<div class="card${isGoing(o) ? " way" : ""}"><b>طلب #${esc(o.id)} - ${esc(o.name)}</b>
+    <div class="muted">${new Date(o.created_at).toLocaleString("ar-EG")} | ${isGoing(o) ? "🛵 في الطريق" : o.status === "اتسلم" ? (o.delivery ? "📦 جاهز للتوصيل" : "📦 جاهز للاستلام") : esc(o.status)}</div>
     <ul>${o.items.filter(i => i.id !== "note").map(i => `<li>${esc(i.name)} × ${esc(qty(i))}</li>`).join("")}</ul>
     ${o.items.filter(i => i.id === "note").map(i => `<div class="note">📝 ${esc(i.name)}</div>`).join("")}
     <p><b>الإجمالي: ${Number(o.total || 0).toFixed(2)} ج.م</b></p>
@@ -102,11 +114,23 @@ async function load() {
     <a class="btn" href="tel:${esc(o.phone)}">📞 اتصال</a>
     <a class="btn" href="${esc(wa(o.phone))}" target="_blank" rel="noopener">💬 واتساب</a>
     ${o.delivery ? place(o.address) : "<div>🏪 استلام من المحل</div>"}
-    ${o.delivery && ["جاهز", "اتسلم"].includes(o.status) ? `<p><button data-done="${esc(o.id)}">✅ تم التوصيل</button></p>` : ""}</div>`).join("")
+    ${buttons(o)}</div>`;
+  const list = data.filter(o => !o.delivered && o.name !== "بيع المحل");
+  const part = (title, orders) => orders.length ? `<h2>${title}</h2>` + orders.map(card).join("") : "";
+  $("orders").innerHTML = part("📦 جاهز للتوصيل", list.filter(o => isReady(o) && !isGoing(o)))
+    + part("🛵 في الطريق", list.filter(isGoing))
+    + part("⏳ طلبات تانية", list.filter(o => !isReady(o)))
     || '<p class="muted">مفيش طلبات في آخر 24 ساعة.</p>';
 }
 
 $("orders").onclick = async e => {
+  const { way, back } = e.target.dataset;
+  if (way || back) {
+    e.target.disabled = true;
+    const { error } = await db.rpc("contact_on_way", { order_id: way || back, going: !!way });
+    if (error) { e.target.disabled = false; return alert(error.message); }
+    return load();
+  }
   const id = e.target.dataset.done;
   if (!id || !confirm("وصلت طلب #" + id + " للزبون؟")) return;
   const { error } = await db.rpc("contact_delivered", { order_id: id });
@@ -120,6 +144,14 @@ const chat = makeChat(db, $("chatBox"), {
   ring: () => beep()
 });
 $("chatBtn").onclick = () => { $("chatBox").hidden = !$("chatBox").hidden; chat.load(); chat.bottom(); };
+$("refresh").onclick = async () => {
+  const b = $("refresh");
+  b.disabled = true; b.textContent = "⏳ بيحدّث";
+  await load(); chat.load();
+  b.textContent = $("msg").textContent ? "⚠️ محصلش تحديث" : "✅ اتحدّثت";
+  setTimeout(() => { b.textContent = "🔄 تحديث"; b.disabled = false; }, 1200);
+};
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 $("sound").onclick = () => {
   audio = audio || new (window.AudioContext || window.webkitAudioContext)();
   audio.resume(); beep();

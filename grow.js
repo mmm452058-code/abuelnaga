@@ -160,3 +160,46 @@
   });
   fill();
 })();
+
+// واجهة الزبون: زرار تحديث + "في الطريق" في طلباتي
+(() => {
+  loadMine = async () => {
+    const tracks = (store("abu_tracks") || []).slice(0, 5);
+    if (!tracks.length) return;
+    const [mine, way] = await Promise.all([db.rpc("my_orders", { tracks }), db.rpc("my_way", { tracks })]);
+    if (mine.error || !mine.data) return;
+    const going = new Set((way.data || []).map(String));
+    $("mine").hidden = !mine.data.length;
+    $("myOrders").innerHTML = mine.data.map(o => `<div class="card row"><span>طلب #${esc(o.id)}<br><span class="muted">${money(o.total)}</span></span><b>${going.has(String(o.id)) ? "🛵 في الطريق" : o.status === "اتسلم" ? "✅ تم التوصيل" : esc(o.status)}</b></div>`).join("");
+  };
+  // بيحدّث البيانات من غير ما السلة أو العنوان المكتوب يضيعوا
+  let busy = false;
+  async function refresh(b) {
+    if (busy) return;
+    busy = true;
+    const old = b.innerHTML;
+    b.disabled = true; b.innerHTML = b.dataset.go ? "⏳<br>بيحدّث" : "⏳ بيحدّث";
+    try {
+      const { error } = await db.from("settings").select("id").limit(1);
+      if (error) throw error;
+      await Promise.all([loadProducts(), loadSettings(), loadMine(), loadAvailable(), loadBest()]);
+      showCart(); showOpen();
+      b.innerHTML = b.dataset.go ? "✅<br>اتحدّثت" : "✅ اتحدّثت";
+    } catch (e) { b.innerHTML = b.dataset.go ? "⚠️<br>النت ضعيف" : "⚠️ النت ضعيف"; }
+    setTimeout(() => { b.innerHTML = old; b.disabled = false; busy = false; }, 1200);
+  }
+  const tab = document.createElement("button");
+  tab.type = "button"; tab.dataset.go = "refresh"; tab.innerHTML = "🔄<br>تحديث";
+  tab.onclick = e => { e.stopPropagation(); refresh(tab); };
+  $("nav").append(tab);
+  const near = document.createElement("button");
+  near.type = "button"; near.className = "light"; near.textContent = "🔄 تحديث";
+  near.onclick = () => refresh(near);
+  const title = $("mine").querySelector("h2");
+  title.className = "row"; title.append(near);
+  // أول ما الزبون يرجع للتطبيق
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && location.hash !== "#owner") { loadMine(); loadAvailable(); }
+  });
+  loadMine();
+})();
