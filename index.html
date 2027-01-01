@@ -290,7 +290,8 @@ header:not(.owner) #waShop{margin-top:10px}
     <div id="stockSum" class="card"></div>
     <input id="stockSearch" placeholder="🔍 دور بالاسم أو الباركود...">
     <button type="button" id="camStock" class="light" style="width:100%">📷 امسح باركود للبحث</button>
-    <label><input id="onlyLow" type="checkbox"> اعرض الناقص بس</label>
+    <label style="display:block"><input id="onlyLow" type="checkbox"> اعرض الناقص بس</label>
+    <label style="display:block;margin:8px 0"><input id="noAlert" type="checkbox"> اعرض اللي مش محدد له تنبيه <span id="noAlertCount" class="muted"></span></label>
     <div id="stockList"></div>
     </div>
     <div id="tabReport" hidden><div id="report"></div>
@@ -1193,9 +1194,11 @@ function showStock() {
   $("stockSum").innerHTML = `<div>بضاعة المخزن بالجملة: <b>${money(atCost)}</b></div><div>لو اتباعت كلها: <b>${money(atSale)}</b></div>
     <div>الربح المتوقع: <b class="price">${money(atSale - atCost)}</b></div><div class="muted">للأصناف اللي ليها كمية وسعر جملة</div>`;
 
+  const noLow = p => !(Number(inventory[p.id]?.low) > 0);
+  $("noAlertCount").textContent = "(" + products.filter(noLow).length + ")";
   const q = plain($("stockSearch").value.trim());
-  const list = products.filter(p => plain(p.name + " " + (p.barcode || "")).includes(q) && (!$("onlyLow").checked || isLow(inventory[p.id])));
-  $("stockList").innerHTML = firstBatch("stock", q + $("onlyLow").checked, list, 30).map(p => {
+  const list = products.filter(p => plain(p.name + " " + (p.barcode || "")).includes(q) && (!$("onlyLow").checked || isLow(inventory[p.id])) && (!$("noAlert").checked || noLow(p)));
+  $("stockList").innerHTML = firstBatch("stock", q + $("onlyLow").checked + $("noAlert").checked, list, 30).map(p => {
     const v = inventory[p.id] || { stock: 0, cost: 0, low: 0 };
     const profit = v.cost > 0 ? Number(p.price) - v.cost : null;
     return `<div class="card"><b>${esc(p.name)}</b> ${isLow(inventory[p.id]) ? '<span class="sale">قرب يخلص</span>' : ""}
@@ -1220,7 +1223,9 @@ $("stockList").onclick = async e => {
   row[what] = num(value);
   if (!fail((await db.from("inventory").upsert(row)).error)) loadStock();
 };
-$("stockSearch").oninput = $("onlyLow").onchange = showStock;
+$("stockSearch").oninput = showStock;
+$("onlyLow").onchange = () => { if ($("onlyLow").checked) $("noAlert").checked = false; showStock(); };
+$("noAlert").onchange = () => { if ($("noAlert").checked) $("onlyLow").checked = false; showStock(); };
 function searchByCode(box, check, show) {
   scan(code => {
     $(check).checked = false; $(box).value = latin(code); show();
@@ -1228,9 +1233,9 @@ function searchByCode(box, check, show) {
   });
 }
 $("camMy").onclick = () => ($("onlyNoQty").checked = false) || searchByCode("mySearch", "onlyOut", showMyProducts);
-$("camStock").onclick = () => searchByCode("stockSearch", "onlyLow", showStock);
+$("camStock").onclick = () => ($("noAlert").checked = false) || searchByCode("stockSearch", "onlyLow", showStock);
 $("lowAlert").onclick = () => {
-  $("onlyLow").checked = true; showStock();
+  $("onlyLow").checked = true; $("noAlert").checked = false; showStock();
   $("tabs").querySelector('[data-tab="Stock"]').click();
 };
 
