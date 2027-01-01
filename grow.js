@@ -465,3 +465,46 @@
   new MutationObserver(paint).observe($("myProducts"), { childList: true });
   paint();
 })();
+
+// عدد اللي بيتصفحوا السوبر ماركت (محتاج visits.sql)
+(() => {
+  // الزبون: إشارة كل دقيقة والصفحة مفتوحة قدامه
+  let me = store("abu_visitor"), last = 0;
+  if (!me && self.crypto?.randomUUID) { me = crypto.randomUUID(); store("abu_visitor", me); }
+  async function ping() {
+    if (!me || document.hidden || location.hash === "#owner" || Date.now() - last < 50000) return;
+    last = Date.now();
+    // موبايل صاحب المحل مش بيتحسب
+    const { data } = await db.auth.getSession();
+    if (!data.session) await db.rpc("visit_ping", { p_visitor: me, p_app: /; wv\)/.test(navigator.userAgent) });
+  }
+  setInterval(ping, 60000);
+  document.addEventListener("visibilitychange", ping);
+  ping();
+
+  // صاحب المحل
+  const box = document.createElement("div");
+  box.className = "card"; box.id = "visitsBox";
+  $("tabOrders").querySelector("h2").before(box);
+  let drawn = "", at = 0;
+  async function show() {
+    if (document.hidden || location.hash !== "#owner" || $("panel").hidden || $("tabOrders").hidden || Date.now() - at < 5000) return;
+    at = Date.now();
+    const { data: v, error } = await db.rpc("visit_stats");
+    if (error && error.code !== "PGRST202") return;
+    const part = (label, n) => `<div style="flex:1"><b style="font-size:19px">${n}</b><div class="muted">${label}</div></div>`;
+    const html = error ? '<div class="muted">👀 عشان تشوف عدد اللي بيتصفحوا، شغّل ملف visits.sql في Supabase.</div>'
+      : `<div style="text-align:center"><div class="muted">👀 بيتصفحوا السوبر ماركت دلوقتي</div><b class="price" style="font-size:34px">${v.now}</b>
+        <div style="display:flex;gap:6px;border-top:1px solid #eee;margin-top:8px;padding-top:8px">${part("النهارده", v.today)}${part("امبارح", v.yesterday)}${part("آخر 7 أيام", v.week)}${part("الشهر ده", v.month)}</div></div>
+        <details><summary>📅 آخر أسبوعين</summary><div class="muted">النهارده: ${v.app} من التطبيق و${v.today - v.app} من الموقع</div>
+        ${v.days.map(d => `<div class="row" style="padding:6px 0;border-top:1px solid #eee"><span>${dayName(d.day)}</span><b>${d.n}</b></div>`).join("")}</details>`;
+    if (html === drawn) return;
+    const open = box.querySelector("details")?.open;
+    box.innerHTML = drawn = html;
+    if (open) box.querySelector("details").open = true;
+  }
+  setInterval(show, 20000);
+  new MutationObserver(show).observe($("panel"), { attributes: true, attributeFilter: ["hidden"] });
+  $("tabs").addEventListener("click", e => { if (e.target.dataset.tab === "Orders") show(); });
+  show();
+})();
