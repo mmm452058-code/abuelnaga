@@ -508,3 +508,6 @@
   $("tabs").addEventListener("click", e => { if (e.target.dataset.tab === "Orders") show(); });
   show();
 })();
+
+// الكلام اللي جوه خانة الملاحظات عند الزبون
+$("orderForm").elements.note.placeholder = "ملاحظات (اختياري): جيب فكة للباقي، أو هستلم من المحل...";
