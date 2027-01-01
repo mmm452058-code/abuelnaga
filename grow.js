@@ -408,3 +408,45 @@
     } finally { busy = false; $("sell").disabled = false; }
   };
 })();
+
+// إدارة: زرار الكمية في كارت كل صنف
+(() => {
+  const list = $("myProducts");
+  const addButtons = () => {
+    if (!invReady) return;
+    for (const first of list.querySelectorAll("[data-photo]")) {
+      const card = first.closest(".card"), p = products.find(x => String(x.id) === first.dataset.photo);
+      if (!p || card.querySelector("[data-stockqty]")) continue;
+      const b = document.createElement("button"), none = noQty(p);
+      b.type = "button"; b.dataset.stockqty = p.id; b.className = none ? "" : "light";
+      b.style.cssText = "display:block;width:100%;margin:8px 0";
+      b.textContent = none ? "🔢 سجّل الكمية" : "🔢 الكمية: " + qtyText(round3(Number(inventory[p.id].stock)), p.by_weight) + " (دوس للتعديل)";
+      first.before(b);
+    }
+  };
+  new MutationObserver(addButtons).observe(list, { childList: true });
+  addButtons();
+  list.addEventListener("click", async e => {
+    const id = e.target.dataset.stockqty, p = id && products.find(x => String(x.id) === id);
+    if (!p) return;
+    const b = e.target;
+    b.disabled = true;
+    try {
+      // آخر كمية من السيرفر، عشان لو اتباع منه حاجة دلوقتي
+      const { data, error } = await db.from("inventory").select("stock").eq("product_id", id).maybeSingle();
+      if (fail(error)) return;
+      const have = data && data.stock !== null ? round3(Number(data.stock)) : null;
+      const typed = prompt(p.name + "\nالكمية الموجودة عندك دلوقتي" + (p.by_weight ? " بالكيلو (مثلاً 2.5)" : " بالقطعة") + "؟", have ?? "");
+      if (typed === null || !typed.trim()) return;
+      const stock = round3(num(typed.replace(",", ".")));
+      if (!(stock >= 0) || (!p.by_weight && !Number.isInteger(stock))) return alert(p.by_weight ? "اكتب رقم صحيح بالكيلو" : "اكتب عدد صحيح من غير كسور");
+      const saved = await db.from("inventory").upsert({ product_id: id, stock });
+      if (fail(saved.error)) return;
+      // الصنف متعلم "نفدت الكمية" بالإيد
+      if (stock > 0 && p.available === false && confirm(p.name + " متعلم إنه نفدت الكمية. ترجعه متاح للزباين؟")) {
+        if (!fail((await db.from("products").update({ available: true }).eq("id", p.id)).error)) await loadProducts();
+      }
+      await loadStock(); loadAvailable();
+    } finally { b.disabled = false; }
+  });
+})();
