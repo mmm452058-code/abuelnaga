@@ -15,9 +15,6 @@ header{background:#14653a;color:#fff;padding:16px;text-align:center}
 header{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px}
 header h1{margin:0;font-size:22px}
 #logo{width:180px;height:180px;border-radius:50%}
-header:not(.owner) h1{display:none}
-header.owner #logo{display:none}
-header:not(.owner){flex-direction:column}
 header.owner #waShop{display:none}
 #waShop{background:#25d366;color:#fff;border-radius:20px;padding:5px 12px;font-size:14px;font-weight:bold;text-decoration:none}
 summary{cursor:pointer;padding:8px 0}
@@ -74,14 +71,23 @@ nav button{background:none;color:#14653a;font-size:13px;padding:4px 10px}
   #receipt td{padding:2px 0;border-bottom:1px dashed #000;vertical-align:top}
   #receipt td:last-child{text-align:left;white-space:nowrap}
 }
+/* واجهة المتجر: نفس شكل الغلاف */
+@font-face{font-family:Brand;font-weight:800;src:url(data:font/woff2;base64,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) format("woff2")}
+header.owner .logoBox,header.owner .brand p{display:none}
+header:not(.owner){background:#14653a;color:#fff;padding:0;gap:0;flex-wrap:nowrap;align-items:stretch;overflow:hidden;min-height:190px}
+header:not(.owner) .brand{flex:1;min-width:0;padding:16px 16px 16px 6px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;text-align:right}
+header:not(.owner) h1{font:800 clamp(23px,7.4vw,38px)/1.3 Brand,system-ui,sans-serif}
+.brand p{margin:6px 0 0;color:#ffe08a;font:800 clamp(12px,3.5vw,18px)/1.6 Brand,system-ui,sans-serif}
+header:not(.owner) #waShop{margin-top:10px}
+.logoBox{flex:none;width:46%;max-width:300px;background:#fff;border-radius:0 999px 999px 0;display:flex;align-items:center;padding:12px 12px 12px 8px}
+#logo{width:100%;height:auto;aspect-ratio:1}
 </style>
 </head>
 <body>
-<header><img id="logo" src="logo2.png" alt="سوبر ماركت ابوالنجا"><h1>🛒 سوبر ماركت ابوالنجا</h1><a id="waShop" target="_blank" rel="noopener" hidden>💬 واتساب</a></header>
+<header><div class="brand"><h1>سوبر ماركت ابوالنجا</h1><p>اطلب من مكانك، واحنا نوصلك</p><a id="waShop" target="_blank" rel="noopener" hidden>💬 واتساب</a></div><div class="logoBox"><img id="logo" src="logo2.png" alt=""></div></header>
 
 <main id="shop">
   <input id="search" placeholder="🔍 دور على صنف...">
-  <div class="banner"><b>أهلاً بيك 👋</b>اطلب وانت في مكانك، واحنا نجهزلك طلبك</div>
   <button class="light reorder" hidden style="width:100%">🔁 كرر آخر طلب</button>
   <h2>الأقسام</h2>
   <div id="cats" class="cats"></div>
@@ -982,7 +988,7 @@ async function route() {
   $("owner").hidden = !owner;
   $("nav").hidden = owner;
   document.querySelector("header").classList.toggle("owner", owner);
-  document.querySelector("header h1").textContent = owner ? "👤 لوحة صاحب المحل" : "🛒 سوبر ماركت ابوالنجا";
+  document.querySelector("header h1").textContent = owner ? "👤 لوحة صاحب المحل" : "سوبر ماركت ابوالنجا";
   if (!owner) { abuLockClose(); $("bill").hidden = true; $("buyView").hidden = true; loadAvailable(); return; }
   const { data } = await db.auth.getSession();
   $("loginForm").hidden = !!data.session;
