@@ -288,7 +288,7 @@ header:not(.owner) #waShop{margin-top:10px}
       <p class="muted">بتنزل على الموبايل. فيها أرقام وعناوين الزبائن، فماتبعتهاش لحد.</p>
       <button data-backup="all" style="width:100%;margin-bottom:6px">💾 نزّل نسخة كاملة</button>
       <button data-backup="items" class="light" style="width:100%">📄 نزّل الأصناف (يفتح في Excel)</button>
-      <p id="backupInfo" class="muted"></p></div>
+      <p id="backupInfo" class="muted"></p><p id="serverBackup" class="muted"></p></div>
     <div class="card"><b>🗑️ مسح التجارب</b>
       <p class="muted">بيمسح الطلبات وفواتيرها من التقرير، والكميات اللي اتخصمت ترجع للمخزن. الأصناف والأسعار مش بتتمسح. المسح مالوش رجوع.</p>
       <button class="red" data-wipe="one" style="width:100%;margin-bottom:6px">امسح طلب واحد برقمه</button>
@@ -1515,6 +1515,9 @@ async function backup(what) {
     purchases: await readAll("purchases", "id").catch(() => []),
     stocktakes: await readAll("stocktakes", "id").catch(() => []),
     expenses: await readAll("expenses", "id").catch(() => []) };
+  const rest = await db.rpc("backup_rest");
+  if (rest.error && rest.error.code !== "PGRST202") throw new Error(rest.error.message);
+  if (rest.data) Object.assign(all, rest.data);
   download("abuelnaga-backup-" + day + ".json", "application/json", JSON.stringify(all));
   store("abu_backup_at", all.made_at);
   showBackupDate();
@@ -1536,6 +1539,16 @@ async function autoBackup() {
   } catch (e) { $("backupInfo").textContent = "⚠️ النسخة التلقائية ماكملتش: " + e.message; }
   autoBusy = false;
 }
+// النسخة اليومية اللي على السيرفر
+$("tabs").addEventListener("click", async e => {
+  if (e.target.dataset.tab !== "Report") return;
+  const { data, error } = await db.rpc("backup_status"), box = $("serverBackup");
+  if (error) { box.textContent = error.code === "PGRST202" ? "لازم تشغّل ملف backup.sql في Supabase عشان النسخة اليومية." : ""; return; }
+  const old = !data.last || Date.now() - new Date(data.last) > 36 * 3600 * 1000;
+  box.className = old ? "warn" : "muted";
+  box.textContent = (old ? "⚠️ النسخة اليومية على السيرفر واقفة. آخر واحدة: " : "☁️ آخر نسخة على السيرفر: ") +
+    (data.last ? new Date(data.last).toLocaleString("ar-EG") : "مفيش") + " (محفوظ " + data.count + ")";
+});
 $("tabReport").addEventListener("click", async e => {
   const what = e.target.dataset.backup;
   if (!what) return;
