@@ -105,22 +105,28 @@
     <label class="muted">ينتهي يوم (اختياري)<input type="date" name="expires"></label>
     <button style="width:100%">➕ اعمل الكوبون</button><p class="muted">كل رقم موبايل يستخدم الكوبون مرة واحدة بس. الخصم على الأصناف مش على التوصيل.</p></form><div data-list></div>`);
   page.hidden = true; $("tabDisc").after(page);
-  const cf = page.querySelector("form"); let coupons = [];
-  async function loadCoupons() {
+  const cf = page.querySelector("form"); let coupons = [], drawn = "";
+  async function loadCoupons(quiet = false) {
     const [list, used] = await Promise.all([db.from("coupons").select("*").order("created_at", { ascending: false }),
-      fetchAll(() => db.from("orders").select("id,coupon,discount,status").not("coupon", "is", null).order("id"))]);
+      fetchAll(() => db.from("orders").select("id,coupon,discount,status,phone,customer_name,created_at").not("coupon", "is", null).order("id"))]);
     const out = page.querySelector("[data-list]");
-    if (list.error) { out.innerHTML = `<p class="warn">${HELP}</p>`; return; }
+    if (list.error) { if (!quiet) out.innerHTML = `<p class="warn">${HELP}</p>`; return; }
+    if (used.error && quiet) return;
     coupons = list.data;
     const today = new Date().toLocaleDateString("en-CA");
-    out.innerHTML = coupons.map(c => {
-      const mine = (used.data || []).filter(o => o.coupon === c.name && o.status !== "ملغي"), dead = c.expires && c.expires < today;
-      return `<div class="card"><div class="row"><b dir="ltr">${esc(c.name)}</b><b class="${c.active && !dead ? "price" : "warn"}">${dead ? "انتهى" : c.active ? "شغال" : "موقوف"}</b></div>
+    const html = coupons.map(c => {
+      const mine = (used.data || []).filter(o => o.coupon === c.name && o.status !== "ملغي"), dead = c.expires && c.expires < today, full = c.max_uses && mine.length >= c.max_uses;
+      return `<div class="card"><div class="row"><b dir="ltr">${esc(c.name)}</b><b class="${full || (c.active && !dead) ? "price" : "warn"}">${full ? "✅ تم الاستخدام" : dead ? "انتهى" : c.active ? "شغال" : "موقوف"}</b></div>
         <div>خصم ${c.kind === "percent" ? Number(c.value) + "%" : money(c.value)}${c.max_discount ? " بحد أقصى " + money(c.max_discount) : ""} | ${WHO[c.who]}</div>
         <div class="muted">${[Number(c.min_order) ? "أقل طلب " + money(c.min_order) : "", c.expires ? "ينتهي " + c.expires : "", "استخدموه " + mine.length + (c.max_uses ? " من " + c.max_uses : "") + " مرة"].filter(Boolean).join(" | ")}</div>
-        <button class="light" data-flip="${esc(c.name)}">${c.active ? "وقّفه" : "شغّله"}</button> <button class="red" data-kill="${esc(c.name)}">🗑️ امسح</button></div>`;
+        ${mine.length ? `<details ${mine.length === 1 ? "open" : ""}><summary>👤 مين استخدمه (${mine.length})</summary>${mine.slice(-50).reverse().map(o => `<div style="padding:6px 0;border-top:1px solid #eee"><b dir="ltr">${esc(o.phone)}</b>${o.customer_name === COUNTER ? "" : " " + esc(o.customer_name)} | خصم ${money(o.discount)}
+          <div class="muted">${o.customer_name === COUNTER ? "🧾 من المحل" : "🛵 من التطبيق"} | فاتورة #${esc(o.id)} | ${new Date(o.created_at).toLocaleString("ar-EG", { day: "numeric", month: "numeric", hour: "numeric", minute: "2-digit" })}</div></div>`).join("")}</details>` : ""}
+        ${full ? "" : `<button class="light" data-flip="${esc(c.name)}">${c.active ? "وقّفه" : "شغّله"}</button> `}<button class="red" data-kill="${esc(c.name)}">🗑️ امسح</button></div>`;
     }).join("") || '<p class="muted">لسه مفيش كوبونات.</p>';
+    if (html !== drawn || !out.innerHTML) out.innerHTML = drawn = html;
   }
+  // يتحدّث لوحده والخانة مفتوحة
+  setInterval(() => { if (!document.hidden && location.hash === "#owner" && !$("panel").hidden && !page.hidden) loadCoupons(true); }, 15000);
   cf.onsubmit = async e => {
     e.preventDefault();
     const v = k => cf.elements[k].value.trim(), opt = k => v(k) ? num(v(k)) : null;
