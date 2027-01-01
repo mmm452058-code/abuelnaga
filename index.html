@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>سوبر ماركت ابوالنجا</title>
+<link rel="preconnect" href="https://ifwskpwsvqcvpsrmnxvy.supabase.co" crossorigin>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="logo2.png">
 <link rel="icon" href="logo2.png">
@@ -393,10 +394,25 @@ function fail(error) {
 
 async function loadProducts() {
   const { data, error } = await fetchAll(() => db.from("products").select("*").order("category").order("name").order("id"));
-  if (error) { $("products").textContent = "مش قادرين نحمل الأصناف: " + error.message; return; }
-  products = data;
+  if (error) { productsText = ""; $("products").textContent = "مش قادرين نحمل الأصناف: " + error.message; return; }
+  productsAt = Date.now();
+  // مفيش حاجة اتغيرت: مانرسمش الصفحة من تاني
+  const text = JSON.stringify(data);
+  if (text === productsText) return;
+  products = data; productsText = text;
   for (const id in cart) if (!products.some(p => p.id == id && p.available !== false)) delete cart[id];
+  drawItems();
+}
+let productsText = "", productsAt = 0, shopStale = false;
+function drawItems() {
   showProducts(); showCart(); showMyProducts(); showMyCats();
+  if (invReady) showStock();
+}
+// تعديل صنف: يظهر على طول من غير ما نستنى تحميل كل الأصناف
+async function saveItem(p, patch) {
+  const result = await db.from("products").update(patch).eq("id", p.id);
+  if (!result.error) { Object.assign(products.find(x => x.id === p.id) || {}, patch); productsText = JSON.stringify(products); drawItems(); }
+  return result;
 }
 
 let cat = "";
@@ -444,6 +460,7 @@ $("productForm").elements.category.addEventListener("change", async e => {
 });
 function showMyCats() {
   fillCatSelect();
+  if ($("tabCats").hidden) return;
   const names = catNames();
   $("myCats").innerHTML = names.map(c => `<div class="card row">
     <span style="width:44px;height:44px;display:grid;place-items:center;font-size:28px">${catArt(c)}</span><span class="info">${esc(c)}</span>
@@ -505,6 +522,8 @@ document.addEventListener("click", e => {
 });
 
 function showProducts() {
+  if (["#owner", "#cart"].includes(location.hash)) { shopStale = true; return; } // المتجر مش ظاهر: يترسم لما يتفتح
+  shopStale = false;
   const q = $("search").value.trim();
   const available = products.filter(p => p.available !== false);
   const names = [...new Set(available.map(p => p.category))];
@@ -644,10 +663,9 @@ function showTotals(items) {
   $("goCart").hidden = !items.length || !!location.hash;
 }
 async function loadSettings() {
-  const { data } = await db.from("settings").select("*").eq("id", 1).maybeSingle();
+  const [{ data }, list] = await Promise.all([db.from("settings").select("*").eq("id", 1).maybeSingle(), db.from("zones").select("*").order("fee").order("name")]);
   if (!data) return;
   settings = data;
-  const list = await db.from("zones").select("*").order("fee").order("name");
   zones = list.data || [];
   showZones(); showOpen();
   showProducts(); showMyCats();
@@ -906,9 +924,22 @@ $("sound").onclick = () => {
   audio.resume(); beep();
   pushRegister(db, true).then(() => $("sound").textContent = "🔔 الإشعارات شغالة").catch(e => alert(e.message));
 };
+// الإدارة: سؤال خفيف كل 5 ثواني، والتحميل الكامل بس لو فيه جديد أو كل دقيقة
+const WATCH = ["id", "status", "done_at", "delivered_at", "total", "prepared"];
+let watchCols = WATCH, watching = false, fullAt = 0;
+const orderKey = list => JSON.stringify(list.slice(0, 50).map(o => watchCols.map(c => o[c] ?? null)));
+setInterval(async () => {
+  if (watching || location.hash !== "#owner" || $("panel").hidden) return;
+  watching = true;
+  try {
+    if (Date.now() - fullAt > 60000) return await Promise.all([loadOrders(true), loadStock()]);
+    const { data, error } = await db.from("orders").select(watchCols.join(",")).order("created_at", { ascending: false }).limit(50);
+    if (error) { if (error.code === "42703") watchCols = WATCH.slice(0, 5); return; }
+    if (orderKey(data) !== orderKey(ordersNow)) await Promise.all([loadOrders(true), loadStock()]);
+  } finally { watching = false; }
+}, 5000);
 setInterval(() => {
-  if (location.hash === "#owner" && !$("panel").hidden) { loadOrders(); loadStock(); }
-  else if (location.hash !== "#owner") { loadMine(); loadAvailable(); }
+  if (location.hash !== "#owner") { loadMine(); loadAvailable(); }
   showOpen();
 }, 20000);
 
@@ -924,9 +955,10 @@ async function showCounts() {
     <div class="row"><span>🛵 موظف التوصيل وصل</span><b>${n(sent)}</b></div>`;
 }
 
-async function loadOrders() {
+async function loadOrders(quiet = false) {
   const { data, error } = await db.from("orders").select("*").order("created_at", { ascending: false }).limit(100);
-  if (fail(error)) return;
+  if (quiet ? error : fail(error)) return;
+  fullAt = Date.now();
   const newest = Math.max(0, ...data.map(o => Number(o.id)));
   if (lastOrder !== null && newest > lastOrder) beep();
   lastOrder = newest;
@@ -936,6 +968,9 @@ async function loadOrders() {
   const snapshot = JSON.stringify(data.map(o => [o.id, o.status, isLate(o), o.done_at, o.delivered_at, o.prepared, o.total]));
   if (snapshot === shown) return;
   shown = snapshot;
+  drawOrders(data);
+}
+function drawOrders(data) {
   const done = store("abu_done") || {};
   const visible = data.filter(o => !$("activeOnly").checked || isOpen(o));
   $("orders").innerHTML = visible.map(o => {
@@ -966,6 +1001,7 @@ async function loadOrders() {
 const noQty = p => invReady && (!inventory[p.id] || inventory[p.id].stock === null);
 const isOut = p => p.available === false || (invReady && !noQty(p) && !(Number(inventory[p.id].stock) >= (p.by_weight ? 0.1 : 1)));
 function showMyProducts() {
+  if ($("tabItems").hidden) return; // بتترسم لما الخانة تتفتح
   const q = plain($("mySearch").value.trim());
   const mine = products.filter(p => plain(p.name + " " + p.category + " " + (p.barcode || "")).includes(q) && (!$("onlyOut").checked || isOut(p)) && (!$("onlyNoQty").checked || noQty(p)));
   $("myProducts").innerHTML = firstBatch("mine", q + $("onlyOut").checked + $("onlyNoQty").checked, mine, 30).map(p => `<div class="card">
@@ -1023,7 +1059,7 @@ $("myProducts").onclick = async e => {
       const value = latin(code) || null;
       const other = value && products.find(x => x.barcode === value && x.id !== p.id);
       if (other) return alert("الباركود ده متسجل على " + other.name);
-      if (!fail((await db.from("products").update({ barcode: value }).eq("id", p.id)).error)) loadProducts();
+      if (!fail((await saveItem(p, { barcode: value })).error)) loadProducts();
     };
     if (confirm("تمسحه بالكاميرا؟ (إلغاء = تكتبه بإيدك)")) return scan(save);
     const typed = prompt("الباركود - " + p.name, p.barcode || "");
@@ -1036,34 +1072,35 @@ $("myProducts").onclick = async e => {
   if (move) {
     const category = prompt("القسم الجديد", p.category)?.trim();
     if (!category) return;
-    result = await db.from("products").update({ category }).eq("id", p.id);
+    result = await saveItem(p, { category });
   } else if (offer) {
-    if (onSale(p)) result = await db.from("products").update({ price: p.old_price, old_price: null }).eq("id", p.id);
+    if (onSale(p)) result = await saveItem(p, { price: p.old_price, old_price: null });
     else {
       const value = prompt("سعر العرض كام؟ (السعر الحالي " + p.price + ")");
       if (value === null) return;
       if (!(num(value) > 0 && num(value) < Number(p.price))) return alert("سعر العرض لازم يكون أقل من السعر الحالي");
-      result = await db.from("products").update({ old_price: p.price, price: num(value) }).eq("id", p.id);
+      result = await saveItem(p, { old_price: p.price, price: num(value) });
     }
   } else if (weigh) {
     const by_weight = !p.by_weight;
     const value = prompt(by_weight ? "سعر الكيلو كام؟ " : "سعر القطعة كام؟ ", p.price);
     if (value === null || value.trim() === "" || !(num(value) >= 0)) return;
     delete cart[p.id];
-    result = await db.from("products").update({ by_weight, price: num(value), ...(p.old_price ? { old_price: null } : {}) }).eq("id", p.id);
+    result = await saveItem(p, { by_weight, price: num(value), ...(p.old_price ? { old_price: null } : {}) });
   } else if (rename) {
     const name = prompt("اسم الصنف", p.name)?.trim();
     if (!name) return;
-    result = await db.from("products").update({ name }).eq("id", p.id);
+    result = await saveItem(p, { name });
   } else if (price) {
     const value = prompt("السعر الجديد ", p.price);
     if (value === null || value.trim() === "" || !(num(value) >= 0)) return;
-    result = await db.from("products").update({ price: num(value), ...(p.old_price ? { old_price: null } : {}) }).eq("id", p.id);
+    result = await saveItem(p, { price: num(value), ...(p.old_price ? { old_price: null } : {}) });
   } else if (toggle) {
-    result = await db.from("products").update({ available: p.available === false }).eq("id", p.id);
+    result = await saveItem(p, { available: p.available === false });
   } else {
     if (!confirm("تحذف " + p.name + "؟")) return;
     result = await db.from("products").delete().eq("id", p.id);
+    if (!result.error) { products = products.filter(x => x.id !== p.id); productsText = JSON.stringify(products); drawItems(); }
   }
   if (!fail(result.error)) loadProducts();
 };
@@ -1133,6 +1170,7 @@ async function route() {
   showTotals(cartItems());
   $("owner").hidden = !owner;
   $("nav").hidden = owner;
+  if (!owner && !checkout && shopStale) showProducts();
   document.querySelector("header").classList.toggle("owner", owner);
   document.querySelector("header h1").textContent = owner ? "👤 لوحة صاحب المحل" : "سوبر ماركت ابوالنجا";
   showOpen();
@@ -1146,7 +1184,9 @@ async function route() {
     $("panel").hidden = false;
     pushRegister(db, false).then(on => { if (on) $("sound").textContent = "🔔 الإشعارات شغالة"; }).catch(() => {});
     chat.load();
-    await loadProducts(); loadOrders(); loadStock(); autoBackup();
+    await loadOwner(Date.now() - productsAt < 15000);
+    // النسخة الاحتياطية بعد ما الصفحة تفتح، عشان ماتبطأهاش
+    setTimeout(() => { if (location.hash === "#owner" && !$("panel").hidden) autoBackup(); }, 20000);
   }
 }
 
@@ -1158,7 +1198,21 @@ $("loginForm").onsubmit = async e => {
   if (!fail(error)) { e.target.reset(); abuLockPassed("owner"); route(); }
 };
 $("logout").onclick = async () => { abuLockClear("owner"); $("panel").hidden = true; await pushRemove(db); await db.auth.signOut(); chat.reset(); $("orders").innerHTML = ""; route(); };
-$("refresh").onclick = async () => { await loadProducts(); loadOrders(); loadStock(); };
+async function loadOwner(haveItems) {
+  const before = productsText;
+  await Promise.all([haveItems ? null : loadProducts(), loadOrders(), loadStock()]);
+  if (productsText !== before) drawOrders(ordersNow); // تحذير السعر بالأسعار الجديدة
+}
+$("refresh").onclick = async () => {
+  const b = $("refresh");
+  b.disabled = true; b.textContent = "⏳ بيحدّث";
+  const tab = $("tabs").querySelector("button:not(.light)")?.dataset.tab;
+  const more = { Report: loadReport, Clients: loadClients, Expenses: loadExpenses, Count: loadCounts, Chat: chat.load }[tab];
+  if (["Till", "Delivery", "Coupons"].includes(tab)) $("tabs").querySelector(`[data-tab="${tab}"]`).click();
+  try { await Promise.all([loadOwner(false), more?.()]); b.textContent = "✅ اتحدّثت"; }
+  catch (e) { b.textContent = "⚠️ النت ضعيف"; }
+  setTimeout(() => { b.textContent = "🔄 تحديث"; b.disabled = false; }, 1000);
+};
 $("tabs").onclick = e => {
   const tab = e.target.dataset.tab;
   if (!tab) return;
@@ -1166,6 +1220,9 @@ $("tabs").onclick = e => {
     b.classList.toggle("light", b.dataset.tab !== tab);
     $("tab" + b.dataset.tab).hidden = b.dataset.tab !== tab;
   }
+  if (tab === "Items") showMyProducts();
+  if (tab === "Stock") showStock();
+  if (tab === "Cats") showMyCats();
   if (tab === "Report") loadReport();
   if (tab === "Disc") showDisc();
   if (tab === "Buy") { showBuy(); loadPurchases(); }
@@ -1193,13 +1250,16 @@ async function fetchAll(query) {
 }
 
 /* المخزن */
-let inventory = {}, invReady = false, warned = null;
+let stockText = "", inventory = {}, invReady = false, warned = null;
 const isLow = v => !!v && v.stock !== null && Number(v.low) > 0 && Number(v.stock) <= Number(v.low);
 const amount = (q, p) => round3(Number(q)) + (p.by_weight ? " كجم" : " قطعة");
 
 async function loadStock() {
   const { data, error } = await fetchAll(() => db.from("inventory").select("*").order("product_id"));
   if (error) { $("stockList").innerHTML = '<p class="warn">المخزن محتاج تشغّل ملف stock.sql في Supabase. ' + esc(error.message) + "</p>"; return false; }
+  const text = JSON.stringify(data);
+  if (invReady && text === stockText) return true;
+  stockText = text;
   inventory = Object.fromEntries(data.map(v => [v.product_id, v]));
   invReady = true;
   showStock(); showMyProducts();
@@ -1225,6 +1285,7 @@ function showStock() {
   const noLow = p => !(Number(inventory[p.id]?.low) > 0);
   $("noAlertCount").textContent = "(" + products.filter(noLow).length + ")";
   $("noStockCount").textContent = "(" + products.filter(noQty).length + ")";
+  if ($("tabStock").hidden) return;
   const q = plain($("stockSearch").value.trim());
   const list = products.filter(p => plain(p.name + " " + (p.barcode || "")).includes(q) && (!$("onlyLow").checked || isLow(inventory[p.id])) && (!$("noAlert").checked || noLow(p)) && (!$("noStock").checked || noQty(p)));
   $("stockList").innerHTML = firstBatch("stock", q + $("onlyLow").checked + $("noAlert").checked + $("noStock").checked, list, 30).map(p => {
@@ -1303,8 +1364,12 @@ async function loadDays() {
         <div>أوردرات: ${d.orders} | فواتير: ${d.bills.size}</div><div>الداخل: <b>${money(d.goods + d.delivery)}</b></div>
         <div>صافي الربح: <b class="${net < 0 ? "warn" : "price"}">${money(net)}</b></div><div class="muted">دوس تشوف تفاصيل اليوم</div></div>`; }).join("") || '<p class="muted">لسه مفيش أيام.</p>');
 }
+let reportFor = "", reportTurn = 0;
 async function loadReport() {
-  $("report").innerHTML = '<p class="muted">جاري الحساب...</p>';
+  // نفس المدة: نسيب الأرقام القديمة ظاهرة لحد ما الجديدة تيجي
+  const want = period + "|" + (period === "date" ? pickedDay : ""), turn = ++reportTurn;
+  if (want !== reportFor) $("report").innerHTML = '<p class="muted">جاري الحساب...</p>';
+  reportFor = want;
   if (period === "days") return loadDays();
   const now = new Date();
   const from = period === "date" ? dayStart(pickedDay)
@@ -1313,22 +1378,26 @@ async function loadReport() {
   const to = new Date(2100, 0, 1);
   if (period === "date") { to.setTime(from.getTime()); to.setDate(to.getDate() + 1); }
   const until = to.toISOString();
-  const { data, error } = await fetchAll(() => db.from("sales").select("*").gte("sold_at", from.toISOString()).lt("sold_at", until).order("id"));
+  const start = from.toISOString();
+  const [{ data, error }, got, ready, counter, placed, spent] = await Promise.all([
+    fetchAll(() => db.from("sales").select("*").gte("sold_at", start).lt("sold_at", until).order("id")),
+    fetchAll(() => db.from("orders").select("*").gte("delivered_at", start).lt("delivered_at", until).order("id")),
+    db.from("orders").select("id", { count: "exact", head: true }).gte("done_at", start).lt("done_at", until),
+    fetchAll(() => db.from("orders").select("id").eq("customer_name", COUNTER).gte("created_at", start).lt("created_at", until).order("id")),
+    fetchAll(() => db.from("orders").select("id,customer_name,status,delivery,done_at,delivered_at").neq("customer_name", COUNTER).gte("created_at", start).lt("created_at", until).order("id")),
+    fetchAll(() => db.from("expenses").select("*").gte("spent_at", start).lt("spent_at", until).order("id"))]);
+  if (turn !== reportTurn) return;
   if (error) { $("report").innerHTML = '<p class="warn">التقرير محتاج تشغّل ملف stock.sql في Supabase. ' + esc(error.message) + "</p>"; return; }
-  const got = await fetchAll(() => db.from("orders").select("*").gte("delivered_at", from.toISOString()).lt("delivered_at", until).order("id"));
   const gotList = got.data || [];
-  const ready = await db.from("orders").select("id", { count: "exact", head: true }).gte("done_at", from.toISOString()).lt("done_at", until);
   const gotTotal = gotList.reduce((t, o) => t + Number(o.total), 0);
   const gotFee = gotList.reduce((t, o) => t + (Array.isArray(o.items) ? o.items : []).filter(i => i.id === "delivery").reduce((x, i) => x + Number(i.price), 0), 0);
   // الفاتورة = كل طلب أو بيعة كاشير اتسجلت مبيعاتها
-  const counter = await fetchAll(() => db.from("orders").select("id").eq("customer_name", COUNTER).gte("created_at", from.toISOString()).lt("created_at", until).order("id"));
   const counterIds = new Set((counter.data || []).map(o => String(o.id)));
   const bills = {};
   for (const r of data) bills[r.order_id] = (bills[r.order_id] || 0) + r.price * r.qty;
   const all = Object.entries(bills), cash = all.filter(([id]) => counterIds.has(String(id))), online = all.filter(([id]) => !counterIds.has(String(id)));
   const billsSum = list => list.reduce((t, [, v]) => t + v, 0);
   // الأوردرات = طلبات الزبائن (من غير بيع الكاشير)
-  const placed = await fetchAll(() => db.from("orders").select("id,customer_name,status,delivery,done_at,delivered_at").neq("customer_name", COUNTER).gte("created_at", from.toISOString()).lt("created_at", until).order("id"));
   const orders = placed.data || [];
   const names = new Map(orders.map(o => [String(o.id), o.customer_name]));
   all.sort(([x], [y]) => y - x);
@@ -1355,7 +1424,6 @@ async function loadReport() {
     cost += r.cost * r.qty; profit += value - r.cost * r.qty;
   }
   const line = (label, v) => `<div class="row" style="padding:4px 0"><span>${label}</span><b>${money(v)}</b></div>`;
-  const spent = await fetchAll(() => db.from("expenses").select("*").gte("spent_at", from.toISOString()).lt("spent_at", until).order("id"));
   const exp = expenseSums(spent.data || []);
   const expCard = spent.error ? "" : `<div class="card">${line("👷 موظفين", exp.salary)}${line("🗑️ هوالك", exp.waste)}${line("🧾 مصروفات", exp.other)}
     ${line("إجمالي مصاريف المحل", exp.total)}<hr><div class="row" style="font-size:19px"><b>صافي الربح</b><b class="${profit + delivery - exp.total < 0 ? "warn" : "price"}">${money(profit + delivery - exp.total)}</b></div>
@@ -2267,7 +2335,7 @@ const monthOf = d => new Date(d).toLocaleDateString("en-CA").slice(0, 7);
 async function loadClients() {
   if (!$("clientMonth").value) $("clientMonth").value = monthOf(Date.now());
   if (!$("offerText").value) $("offerText").value = store("abu_offer_text") || offersText();
-  $("clientList").innerHTML = '<p class="muted">جاري التحميل...</p>';
+  if (!clients.length) $("clientList").innerHTML = '<p class="muted">جاري التحميل...</p>';
   const { data, error } = await fetchAll(() => db.from("orders").select("*").neq("customer_name", COUNTER).order("id", { ascending: false }));
   if (error) return $("clientList").innerHTML = '<p class="warn">' + esc(error.message) + "</p>";
   const by = {};
