@@ -147,17 +147,19 @@
   });
 
   // ---- الأصناف الراكدة ----
-  const slow = box("slowBox", `<h2>🐌 الأصناف الراكدة</h2><div class="card"><p class="muted">بضاعة عندك منها كمية ومااتباعش منها حاجة ولا دخل منها جديد في المدة دي.</p>
-    <div style="display:flex;gap:6px">${[14, 30, 60, 90].map(d => `<button class="light" data-slow="${d}" style="flex:1;padding:10px 4px">${d} يوم</button>`).join("")}</div><div data-list></div></div>`);
+  const slow = box("slowBox", `<details class="card"><summary><b>🐌 الأصناف الراكدة</b></summary><p class="muted">بضاعة عندك منها كمية ومااتباعش منها حاجة ولا دخل منها جديد في المدة دي.</p>
+    <div style="display:flex;gap:6px">${[14, 30, 60, 90].map(d => `<button class="light" data-slow="${d}" style="flex:1;padding:10px 4px">${d} يوم</button>`).join("")}</div><div data-list></div></details>`);
   $("report").after(slow);
+  // أول ما الخانة تتفتح تعرض 14 يوم لوحدها
+  slow.querySelector("details").ontoggle = e => { if (e.target.open && !slow.querySelector("[data-slow]:not(.light)")) slow.querySelector("[data-slow]").click(); };
   slow.onclick = async e => {
     const days = Number(e.target.dataset.slow); if (!days) return;
     slow.querySelectorAll("[data-slow]").forEach(b => b.classList.toggle("light", b !== e.target));
     const out = slow.querySelector("[data-list]"); out.innerHTML = '<p class="muted">جاري الحساب...</p>';
     const { data, error } = await db.rpc("slow_items", { p_days: days });
     if (error) { out.innerHTML = `<p class="warn">${error.code === "PGRST202" ? HELP : esc(error.message)}</p>`; return; }
-    const total = data.reduce((t, x) => t + Number(x.value || 0), 0);
-    out.innerHTML = data.length ? `<p><b>${data.length} صنف، فلوسك اللي نايمة فيهم: <span class="warn">${money(total)}</span></b></p>` + data.slice(0, 200).map(x => `<div style="padding:8px 0;border-top:1px solid #eee"><b>${esc(x.name)}</b>
+    const total = data.reduce((t, x) => t + Number(x.value || 0), 0), noCost = data.filter(x => x.value === null).length;
+    out.innerHTML = data.length ? `<p><b>${data.length} صنف${noCost < data.length ? `، فلوسك اللي نايمة فيهم: <span class="warn">${money(total)}</span>` : ""}</b>${noCost ? `<br><span class="muted">${noCost} منهم من غير سعر جملة ومش محسوبين في الفلوس</span>` : ""}</p>` + data.slice(0, 200).map(x => `<div style="padding:8px 0;border-top:1px solid #eee"><b>${esc(x.name)}</b>
       <div class="muted">عندك ${esc(qtyText(Number(x.stock), x.kg))} | ${x.value === null ? "من غير سعر جملة" : "بـ " + money(x.value)} | آخر بيع: ${x.last ? new Date(x.last).toLocaleDateString("ar-EG") : "ماتباعش خالص"}</div></div>`).join("") : '<p class="price">✅ مفيش أصناف راكدة في المدة دي.</p>';
   };
   $("tabs").addEventListener("click", e => {
