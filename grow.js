@@ -203,3 +203,64 @@
   });
   loadMine();
 })();
+
+// إدارة: خانة "تقارير التوصيل" (أرقام الزباين اللي طلبت توصيل)
+(() => {
+  const tab = document.createElement("button");
+  tab.dataset.tab = "Delivery"; tab.className = "light"; tab.style.flex = "1"; tab.textContent = "🛵 تقارير التوصيل";
+  $("tabs").querySelector('[data-tab="Till"]').after(tab);
+  const page = document.createElement("div");
+  page.id = "tabDelivery"; page.hidden = true;
+  $("tabTill").after(page);
+  const SORTS = { orders: ["أكتر طلبات", (a, b) => b.count - a.count || b.total - a.total], most: ["أكتر فلوس", (a, b) => b.total - a.total || b.count - a.count], least: ["أقل فلوس", (a, b) => a.total - b.total || a.count - b.count] };
+  let days = 1, sortBy = "orders", show = 30, rows = [], waiting = 0, noPhone = 0, turn = 0;
+  const since = () => {
+    const d = new Date(); d.setHours(0, 0, 0, 0);
+    if (days === 30) d.setDate(1);
+    return days ? d.toISOString() : "2020-01-01T00:00:00Z";
+  };
+  const line = (a, b) => `<div class="row" style="padding:6px 0"><span>${a}</span><b>${b}</b></div>`;
+  function best(title, value, text) {
+    const top = [...rows].sort(SORTS[title[1]][1])[0], same = rows.filter(r => value(r) === value(top)).length - 1;
+    return `<div style="padding:10px 0;border-top:1px solid #eee"><div class="muted">${title[0]}</div>
+      <div class="row"><span><b dir="ltr">${esc(top.phone)}</b> ${esc(top.name)}</span><b class="price">${text(top)}</b></div>${same ? `<div class="muted">ومعاه ${same} رقم بنفس القيمة</div>` : ""}</div>`;
+  }
+  const times = r => r.count + " طلب";
+  function draw(note) {
+    const list = [...rows].sort(SORTS[sortBy][1]);
+    page.innerHTML = `<h2>🛵 تقارير التوصيل</h2>
+      <div style="display:flex;gap:6px;margin-bottom:10px">${[[1, "النهارده"], [30, "الشهر"], [0, "الكل"]].map(([d, t]) => `<button data-days="${d}" class="${d === days ? "" : "light"}" style="flex:1">${t}</button>`).join("")}</div>` + (note || `<div class="card">
+      ${line("📱 كام رقم طلب", rows.length)}${line("📦 طلبات اتوصلت", rows.reduce((t, r) => t + r.count, 0))}${line("💵 إجمالي المدفوع", money(rows.reduce((t, r) => t + r.total, 0)))}
+      ${rows.length ? best(["🏆 أكتر رقم طلب", "orders"], r => r.count, times) + best(["💰 أكتر رقم دفع فلوس", "most"], r => r.total, r => money(r.total)) + best(["🔻 أقل رقم دفع فلوس", "least"], r => r.total, r => money(r.total)) : ""}
+      <p class="muted" style="margin:8px 0 0">الطلبات اللي اتوصلت بس، والمبلغ شامل مصاريف التوصيل.${waiting ? " فيه " + waiting + " طلب لسه ماتوصلش ومش محسوب." : ""}${noPhone ? " و" + noPhone + " طلب من غير رقم صحيح مش محسوب." : ""}</p></div>
+      ${rows.length ? `<h2>📱 كل الأرقام</h2><div style="display:flex;gap:6px;margin-bottom:8px">${Object.keys(SORTS).map(k => `<button data-by="${k}" class="${k === sortBy ? "" : "light"}" style="flex:1;padding:10px 4px">${SORTS[k][0]}</button>`).join("")}</div>
+      ${list.slice(0, show).map((r, n) => `<div class="card"><div class="row"><span>${n + 1}. <b dir="ltr">${esc(r.phone)}</b> ${esc(r.name)}</span><b>${money(r.total)}</b></div>
+        <div class="muted">${times(r)} | آخر طلب: ${new Date(r.last).toLocaleDateString("ar-EG")}</div></div>`).join("")}${list.length > show ? `<button class="light" data-rest style="width:100%">عرض المزيد (${list.length - show})</button>` : ""}` : '<p class="muted">مفيش طلبات اتوصلت في المدة دي.</p>'}`);
+  }
+  async function load() {
+    const mine = ++turn;
+    draw('<p class="muted">جاري الحساب...</p>');
+    const { data, error } = await fetchAll(() => db.from("orders").select("id,customer_name,phone,total,status,delivery,done_at,delivered_at,created_at")
+      .eq("delivery", true).neq("status", "ملغي").gte("created_at", since()).order("id", { ascending: false }));
+    if (mine !== turn) return; // اختار مدة تانية قبل ما دي تخلص
+    if (error) return draw(`<p class="warn">${esc(error.message)}</p>`);
+    const by = {};
+    waiting = noPhone = 0;
+    for (const o of data) {
+      if (o.status !== "اتسلم" || onWay(o)) { waiting++; continue; }
+      const key = phoneKey(o.phone || "");
+      if (key.length < 8) { noPhone++; continue; }
+      const r = by[key] ??= { phone: key, name: o.customer_name || "", count: 0, total: 0, last: o.created_at };
+      r.count++; r.total = Math.round((r.total + Number(o.total || 0)) * 100) / 100;
+    }
+    rows = Object.values(by);
+    draw();
+  }
+  page.onclick = e => {
+    const { days: d, by, rest } = e.target.dataset;
+    if (d !== undefined) { days = Number(d); show = 30; load(); }
+    else if (by) { sortBy = by; show = 30; draw(); }
+    else if (rest !== undefined) { show += 30; draw(); }
+  };
+  $("tabs").addEventListener("click", e => { if (e.target.dataset.tab === "Delivery") load(); });
+})();
