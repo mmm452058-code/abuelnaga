@@ -1429,6 +1429,16 @@ async function loadReport() {
     ${line("إجمالي مصاريف المحل", exp.total)}<hr><div class="row" style="font-size:19px"><b>صافي الربح</b><b class="${profit + delivery - exp.total < 0 ? "warn" : "price"}">${money(profit + delivery - exp.total)}</b></div>
     <div class="muted">الربح + التوصيل − المصاريف</div></div>`;
   const rows = Object.values(per).sort((a, b) => b.profit - a.profit);
+  // الأصناف جوه خانات مقفولة: ربح، خسارة، أعلى، أقل
+  const priced = rows.filter(t => !t.unknown || t.cost), noCost = rows.filter(t => t.unknown && !t.cost);
+  const wins = priced.filter(t => t.profit >= 0), losses = priced.filter(t => t.profit < 0).reverse();
+  const itemRow = t => { const none = t.unknown && !t.cost, lost = !none && t.profit < 0;
+    return `<div style="padding:8px 0;border-top:1px solid #eee"><b>${esc(t.name)}</b><div class="muted">اتباع: ${esc(qtyText(t.qty, t.kg))} بـ ${money(t.money)}</div>
+      <div>${lost ? "الخسارة" : "الربح"}: <b class="${none || lost ? "warn" : "price"}">${none ? "حدد سعر الجملة" : money(Math.abs(t.profit))}</b></div>
+      ${t.unknown && !none ? '<div class="muted">جزء من اللي اتباع من غير سعر جملة ومش محسوب</div>' : ""}</div>`; };
+  const itemGroup = (key, label, list, sum) => `<details data-group="${key}" ${openBills.has(key) ? "open" : ""} style="border-top:1px solid #eee">
+    <summary><b>${label} (${list.length})</b>${sum ? " — " + money(Math.abs(list.reduce((t, x) => t + x.profit, 0))) : ""}</summary>
+    ${list.map(itemRow).join("") || '<p class="muted">مفيش أصناف.</p>'}</details>`;
   $("report").innerHTML = periodBar() + (period === "date" ? `<h2>📅 ${dayName(pickedDay)}</h2>` : "") + `
     <div class="card">${count("📦 <b>عدد الأوردرات</b>", orders.length)}<hr>${count("✅ اتوصلت أو اتسلمت", finished)}${count("⏳ لسه ماخلصتش", orders.length - finished - cancelled)}${count("❌ ملغية", cancelled)}</div>
     <div class="card">${line("مبيعات الأصناف", goods)}${line("دخل التوصيل", delivery)}${line("إجمالي الداخل", goods + delivery)}<hr>
@@ -1443,9 +1453,11 @@ async function loadReport() {
     <h2>🛵 موظف التوصيل</h2>
     <div class="card">${got.error ? '<div class="warn">شغّل كود التوصيل في Supabase</div>' : `<div class="row"><span>طلبات وصلها</span><b>${gotList.length}</b></div>
       ${line("إجمالي المبلغ", gotTotal)}${line("منها مصاريف التوصيل", gotFee)}`}</div>
-    <h2>ربح كل صنف</h2>` +
-    (rows.map(t => `<div class="card"><b>${esc(t.name)}</b><div class="muted">اتباع: ${esc(qtyText(t.qty, t.kg))} بـ ${money(t.money)}</div>
-      <div>الربح: <b class="price">${t.unknown && !t.cost ? "حدد سعر الجملة" : money(t.profit)}</b></div></div>`).join("") || '<p class="muted">لسه مفيش طلبات اتسلمت.</p>') +
+    <h2>💰 أرباح الأصناف</h2>
+    <div class="card">${!rows.length ? '<p class="muted">لسه مفيش طلبات اتسلمت.</p>'
+      : itemGroup("p-win", "💰 ربح كل صنف", wins, true) + itemGroup("p-loss", "🔻 خسارة كل صنف", losses, true)
+      + itemGroup("p-top", "⬆️ أعلى ربح", wins.slice(0, 10)) + itemGroup("p-low", "⬇️ أقل ربح", wins.slice().reverse().slice(0, 10))
+      + (noCost.length ? itemGroup("p-none", "❓ من غير سعر جملة", noCost) : "")}</div>` +
     '<p class="muted">بيتحسب من الطلبات اللي حالتها "تم التوصيل".</p>';
 }
 $("report").onclick = e => {
