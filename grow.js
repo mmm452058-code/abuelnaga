@@ -223,8 +223,9 @@
   function best(title, value, text) {
     const top = [...rows].sort(SORTS[title[1]][1])[0], same = rows.filter(r => value(r) === value(top)).length - 1;
     return `<div style="padding:10px 0;border-top:1px solid #eee"><div class="muted">${title[0]}</div>
-      <div class="row"><span><b dir="ltr">${esc(top.phone)}</b> ${esc(top.name)}</span><b class="price">${text(top)}</b></div>${same ? `<div class="muted">ومعاه ${same} رقم بنفس القيمة</div>` : ""}</div>`;
+      <div class="row"><span><b dir="ltr">${esc(top.phone)}</b> ${esc(top.name)}</span><b class="price">${text(top)}</b></div>${same ? `<div class="muted">ومعاه ${same} رقم بنفس القيمة</div>` : ""}${gift(top)}</div>`;
   }
+  const gift = r => `<button class="light" data-gift="${esc(r.phone)}" data-who="${esc(r.name)}" style="width:100%;margin-top:6px">🎟️ ابعتله كوبون</button>`;
   const times = r => r.count + " طلب";
   function draw(note) {
     const list = [...rows].sort(SORTS[sortBy][1]);
@@ -235,7 +236,7 @@
       <p class="muted" style="margin:8px 0 0">الطلبات اللي اتوصلت بس، والمبلغ شامل مصاريف التوصيل.${waiting ? " فيه " + waiting + " طلب لسه ماتوصلش ومش محسوب." : ""}${noPhone ? " و" + noPhone + " طلب من غير رقم صحيح مش محسوب." : ""}</p></div>
       ${rows.length ? `<h2>📱 كل الأرقام</h2><div style="display:flex;gap:6px;margin-bottom:8px">${Object.keys(SORTS).map(k => `<button data-by="${k}" class="${k === sortBy ? "" : "light"}" style="flex:1;padding:10px 4px">${SORTS[k][0]}</button>`).join("")}</div>
       ${list.slice(0, show).map((r, n) => `<div class="card"><div class="row"><span>${n + 1}. <b dir="ltr">${esc(r.phone)}</b> ${esc(r.name)}</span><b>${money(r.total)}</b></div>
-        <div class="muted">${times(r)} | آخر طلب: ${new Date(r.last).toLocaleDateString("ar-EG")}</div></div>`).join("")}${list.length > show ? `<button class="light" data-rest style="width:100%">عرض المزيد (${list.length - show})</button>` : ""}` : '<p class="muted">مفيش طلبات اتوصلت في المدة دي.</p>'}`);
+        <div class="muted">${times(r)} | آخر طلب: ${new Date(r.last).toLocaleDateString("ar-EG")}</div>${gift(r)}</div>`).join("")}${list.length > show ? `<button class="light" data-rest style="width:100%">عرض المزيد (${list.length - show})</button>` : ""}` : '<p class="muted">مفيش طلبات اتوصلت في المدة دي.</p>'}`);
   }
   async function load() {
     const mine = ++turn;
@@ -263,4 +264,141 @@
     else if (rest !== undefined) { show += 30; draw(); }
   };
   $("tabs").addEventListener("click", e => { if (e.target.dataset.tab === "Delivery") load(); });
+})();
+
+// إدارة: زرار "ابعتله كوبون" في عملاء الكاشير وتقارير التوصيل
+(() => {
+  // عملاء الكاشير بيترسموا من till.js
+  new MutationObserver(() => {
+    for (const el of $("tabTill").querySelectorAll('.card span[dir="ltr"]')) {
+      const card = el.closest(".card"), b = document.createElement("button");
+      if (card.querySelector("[data-gift]")) continue;
+      b.type = "button"; b.className = "light"; b.style.cssText = "width:100%;margin-top:6px"; b.textContent = "🎟️ ابعتله كوبون";
+      b.dataset.gift = el.textContent.trim(); b.dataset.who = (el.nextSibling?.textContent || "").trim();
+      card.append(b);
+    }
+  }).observe($("tabTill"), { childList: true });
+
+  let sheet = null;
+  const close = () => { sheet?.remove(); sheet = null; };
+  const cut = c => c.kind === "percent" ? Number(c.value) + "%" : money(c.value);
+  const rules = c => [c.max_discount ? "بحد أقصى " + money(c.max_discount) : "", Number(c.min_order) ? "أقل طلب " + money(c.min_order) : "", c.expires ? "صالح لحد " + c.expires : ""].filter(Boolean);
+  const message = (c, who) => `أهلاً${who ? " " + who : ""} 🌷\nليك كوبون خصم ${cut(c)} من سوبر ماركت ابوالنجا 🎁\nالكود: ${c.name}\n${rules(c).map(x => "• " + x + "\n").join("")}اطلب من هنا: ${location.origin + location.pathname.replace(/[^/]*$/, "")}\nواكتب الكود في خانة "كود خصم" وانت بتطلب بنفس رقمك ده، أو قوله للكاشير في المحل.\nلو مش عاوز رسايل العروض رد بكلمة: إلغاء`;
+  const send = (c, phone, who) => `<a href="${esc(wa(phone, message(c, who)))}" target="_blank" rel="noopener" style="display:block;text-align:center;background:#25d366;color:#fff;border-radius:8px;padding:12px;margin-top:6px;text-decoration:none;font-weight:bold">💬 ابعته على واتساب</a>`;
+  // من غير حروف بتتلخبط زي O و0
+  const code = () => "ABU" + Array.from(crypto.getRandomValues(new Uint8Array(6)), n => "ACDEFHJKMNPRTWXY34679"[n % 21]).join("");
+  const dayAfter = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.toLocaleDateString("en-CA"); };
+
+  async function open(raw, who) {
+    const phone = goodPhone(raw);
+    if (!phone) return alert("الرقم ده مش رقم موبايل مصري صحيح، مش هينفع يستخدم كوبون");
+    close();
+    const me = sheet = document.createElement("div");
+    me.style.cssText = "position:fixed;inset:0;z-index:40;background:#f4f6f4;overflow-y:auto;padding:14px";
+    me.innerHTML = `<div style="max-width:600px;margin:auto"><div class="row"><h2>🎟️ كوبون لـ ${esc(who)} <span dir="ltr">${esc(phone)}</span></h2><button type="button" class="light" data-x>✖ إغلاق</button></div>
+      <form class="card"><b>كوبون جديد ليه هو</b>
+        <select name="kind"><option value="percent">خصم نسبة %</option><option value="amount">خصم مبلغ (ج.م)</option></select>
+        <input name="value" inputmode="decimal" placeholder="قيمة الخصم" required>
+        <input name="max_discount" inputmode="decimal" placeholder="أقصى خصم بالجنيه (اختياري)">
+        <input name="min_order" inputmode="decimal" placeholder="أقل طلب (اختياري)">
+        <select name="days">${[[3, "صالح 3 أيام"], [7, "صالح أسبوع"], [14, "صالح أسبوعين"], [30, "صالح شهر"]].map(([d, t]) => `<option value="${d}" ${d === 7 ? "selected" : ""}>${t}</option>`).join("")}</select>
+        <button style="width:100%">➕ اعمل الكوبون</button><p class="muted">الكود بيطلع لوحده وبيشتغل مرة واحدة بس.</p></form>
+      <h2>أو ابعتله كوبون موجود</h2><div data-have><p class="muted">جاري التحميل...</p></div></div>`;
+    document.body.append(me);
+    me.querySelector("[data-x]").onclick = close;
+    const f = me.querySelector("form");
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const v = k => f.elements[k].value.trim(), b = f.querySelector("button");
+      const row = { name: code(), kind: v("kind"), value: num(v("value")), who: "all", max_discount: v("max_discount") ? num(v("max_discount")) : null,
+        min_order: v("min_order") ? num(v("min_order")) : 0, max_uses: 1, expires: dayAfter(Number(v("days"))) };
+      if (!(row.value > 0) || (row.kind === "percent" && row.value > 100) || (row.max_discount !== null && !(row.max_discount > 0)) || !(row.min_order >= 0)) return alert("راجع الأرقام");
+      if (row.kind === "percent" && row.value > 30 && !confirm("خصم " + row.value + "% كبير، ممكن تخسر. متأكد؟")) return;
+      b.disabled = true;
+      const { error } = await db.from("coupons").insert(row);
+      b.disabled = false;
+      if (error) return alert((/PGRST20|42P01/.test(error.code) ? "لازم تشغّل ملف grow.sql في Supabase الأول. " : "") + error.message);
+      f.innerHTML = `<b class="price">✅ الكوبون جاهز: <span dir="ltr">${esc(row.name)}</span></b><div>خصم ${cut(row)}</div><div class="muted">${rules(row).join(" | ")}</div>${send(row, phone, who)}`;
+    };
+    const [list, used] = await Promise.all([db.from("coupons").select("*").eq("active", true).order("created_at", { ascending: false }),
+      fetchAll(() => db.from("orders").select("id,phone,coupon,status").not("coupon", "is", null).neq("status", "ملغي").order("id"))]);
+    if (sheet !== me) return;
+    const out = me.querySelector("[data-have]"), bad = list.error || used.error;
+    if (bad) { out.innerHTML = `<p class="warn">${esc(bad.message)}</p>`; return; }
+    // الكوبونات اللي بتشتغل مرة واحدة معمولة لزبون تاني
+    const ready = list.data.filter(c => c.max_uses !== 1 && !(c.expires && c.expires < dayAfter(0)) && !(c.max_uses && used.data.filter(o => o.coupon === c.name).length >= c.max_uses));
+    out.innerHTML = ready.map(c => `<div class="card"><div class="row"><b dir="ltr">${esc(c.name)}</b><b class="price">خصم ${cut(c)}</b></div>
+      <div class="muted">${[...rules(c), c.who === "new" ? "لأول طلب بس" : c.who === "away" ? "للي ماطلبش من شهر" : ""].filter(Boolean).join(" | ")}</div>
+      ${used.data.some(o => o.coupon === c.name && goodPhone(o.phone || "") === phone) ? '<div class="warn">الرقم ده استخدمه قبل كده</div>' : send(c, phone, who)}</div>`).join("") || '<p class="muted">مفيش كوبونات شغالة.</p>';
+  }
+  document.addEventListener("click", e => { const b = e.target.closest?.("[data-gift]"); if (b) open(b.dataset.gift, b.dataset.who); });
+  addEventListener("hashchange", close);
+})();
+
+// إدارة: كود الخصم في خانة "كاشير" (محتاج till_coupon.sql)
+(() => {
+  const box = document.createElement("div");
+  box.className = "card";
+  box.innerHTML = `<b>🎟️ كود خصم (لو مع الزبون)</b>
+    <input data-phone type="tel" maxlength="20" placeholder="موبايل الزبون (01...)" autocomplete="off">
+    <div style="display:flex;gap:6px;align-items:center"><input data-code maxlength="30" placeholder="الكود" autocomplete="off" style="flex:1;min-width:0"><button type="button" class="light">طبّق</button></div><div data-msg role="status"></div>`;
+  $("sell").before(box);
+  const phone = box.querySelector("[data-phone]"), codeBox = box.querySelector("[data-code]"), msg = box.querySelector("[data-msg]");
+  const code = () => latin(codeBox.value).toUpperCase().replace(/\s/g, "");
+  const items = () => sale.map(i => ({ id: String(i.id), qty: i.qty }));
+  const keyNow = () => JSON.stringify([code(), latin(phone.value), items()]);
+  const plainSell = $("sell").onclick;
+  let deal = null, timer = null, busy = false;
+  const now = () => deal && code() && deal.key === keyNow() ? deal : null;
+  const cut = () => Number(now()?.discount) || 0;
+  function paint() {
+    const d = now();
+    msg.className = d?.error ? "warn" : "price";
+    msg.textContent = !d ? "" : d.error || "✅ خصم " + money(d.discount);
+    $("saleTotal").textContent = cut() ? "المطلوب بعد الخصم: " + money(sum(sale) - cut()) + " (بدل " + money(sum(sale)) + ")" : "الإجمالي: " + money(sum(sale));
+  }
+  async function quote() {
+    clearTimeout(timer);
+    const key = keyNow();
+    let d;
+    if (!goodPhone(phone.value)) d = { error: "اكتب موبايل الزبون صح عشان الكوبون" };
+    else if (!sale.length || sale.some(i => !(i.qty > 0))) d = { error: "راجع الأصناف الأول" };
+    else {
+      const { data, error } = await db.rpc("owner_coupon", { p_code: code(), p_phone: goodPhone(phone.value), p_items: items() });
+      d = error ? { error: error.code === "PGRST202" ? "لازم تشغّل ملف till_coupon.sql في Supabase الأول" : "مقدرناش نحسب الخصم، جرب تاني" } : data;
+    }
+    if (key !== keyNow()) return false;
+    deal = { ...d, key }; paint();
+    return !d.error;
+  }
+  // أي تغيير في الفاتورة بيعيد حساب الخصم
+  showSaleTotal = () => {
+    paint(); clearTimeout(timer);
+    if (deal && code() && sale.length && !now()) timer = setTimeout(quote, 500);
+  };
+  phone.oninput = showSaleTotal;
+  codeBox.oninput = () => { deal = null; paint(); };
+  codeBox.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); if (code()) quote(); } };
+  box.querySelector("button").onclick = () => { if (code()) quote(); };
+  $("sell").onclick = async () => {
+    if (busy) return;
+    if (!code()) return plainSell();
+    if (!sale.length) return alert("مفيش أصناف");
+    const wrong = sale.find(i => !(i.qty > 0));
+    if (wrong) return alert("اكتب كمية صحيحة لـ " + wrong.name);
+    busy = true; $("sell").disabled = true;
+    try {
+      if (!now() || now().error) {
+        const ok = await quote();
+        return alert(ok ? "الكوبون اتطبق، المطلوب دلوقتي " + money(sum(sale) - cut()) + ". دوس بيع تاني" : (msg.textContent || "جرب تاني") + "\nصلّح الكوبون أو امسح الكود وكمّل");
+      }
+      const { data, error } = await db.rpc("owner_coupon_sell", { p_items: items(), p_phone: goodPhone(phone.value), p_coupon: code() });
+      if (error) { deal = null; paint(); return alert(error.code ? error.message : "النت قطع. شوف آخر فاتورة في التقرير قبل ما تبيع تاني، ممكن تكون اتسجلت."); }
+      lastOrder = Math.max(lastOrder || 0, Number(data.id));
+      lastSale = data; sale = []; deal = null; phone.value = codeBox.value = ""; showSale();
+      $("lastBill").textContent = "🖨️ اطبع آخر فاتورة #" + lastSale.id;
+      $("lastBill").hidden = false; $("shareBill").hidden = !navigator.share;
+      loadStock(); printBill(lastSale);
+    } finally { busy = false; $("sell").disabled = false; }
+  };
 })();

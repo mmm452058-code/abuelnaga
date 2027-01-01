@@ -82,6 +82,8 @@ td input{width:100px;margin:0;text-align:center;font-weight:bold}
       <input id="cname" maxlength="60" autocomplete="off" placeholder="اسم العميل (اختياري)">
       <div id="known" class="muted"></div>
       <label class="muted"><input type="checkbox" id="noPhone"> العميل مش عاوز يسجل رقمه</label>
+      <div style="display:flex;gap:6px;align-items:center;margin-top:8px"><input id="coupon" maxlength="30" autocomplete="off" placeholder="🎟️ كود خصم (لو معاه)" style="flex:1;min-width:0"><button type="button" id="useCoupon" class="light">طبّق</button></div>
+      <div id="couponMsg" role="status"></div>
       <label style="display:block;margin-top:10px">استلمت من العميل
         <input id="paid" inputmode="decimal" autocomplete="off" style="font-size:24px"></label>
       <button type="button" id="exact" class="light">المبلغ بالظبط</button>
@@ -129,7 +131,13 @@ const newRef = () => "c-" + Date.now().toString(36) + "-" + Math.random().toStri
 const qtyText = (q, kg) => !kg ? String(q) : q < 1 ? Math.round(q * 1000) + " جم" : q + " كجم";
 
 let token = get("abu_till_token"), products = [], sale = [], ref = newRef(), last = null, busy = false;
-const total = () => Math.round(sale.reduce((t, i) => t + i.price * i.qty, 0) * 100 + 1e-7) / 100;
+const gross = () => Math.round(sale.reduce((t, i) => t + i.price * i.qty, 0) * 100 + 1e-7) / 100;
+// الكوبون: السيرفر هو اللي بيحسب، وأي تغيير في الفاتورة أو الرقم بيعيد الحساب
+let deal = null, dealTimer = null;
+const couponCode = () => latin($("coupon").value).toUpperCase().replace(/\s/g, "");
+const dealKey = () => JSON.stringify([couponCode(), latin($("phone").value), $("noPhone").checked, sale.map(i => [i.id, i.qty])]);
+const dealNow = () => deal && couponCode() && deal.key === dealKey() ? deal : null;
+const total = () => Math.round((gross() - (Number(dealNow()?.discount) || 0)) * 100) / 100;
 
 async function call(name, args) {
   const { data, error } = await db.rpc(name, args);
@@ -200,7 +208,33 @@ function change() {
   $("change").className = has && diff < 0 ? "warn" : "good";
   $("change").textContent = !has ? "—" : diff < 0 ? "ناقص " + money(-diff) : money(diff);
 }
-function showTotals() { $("total").textContent = money(total()); change(); }
+function paint() {
+  const d = dealNow();
+  $("total").textContent = money(total());
+  $("couponMsg").className = d?.error ? "warn" : "good";
+  $("couponMsg").textContent = !d ? "" : d.error || "✅ خصم " + money(d.discount) + " (قبل الخصم " + money(gross()) + ")";
+  change();
+}
+function showTotals() {
+  paint(); clearTimeout(dealTimer);
+  if (deal && couponCode() && sale.length && !dealNow()) dealTimer = setTimeout(quote, 500);
+}
+// بيرجع true لو الكوبون اتطبق
+async function quote() {
+  clearTimeout(dealTimer);
+  const key = dealKey(), phone = $("noPhone").checked ? "" : latin($("phone").value);
+  let d;
+  if (!/^01\d{9}$/.test(phone)) d = { error: "اكتب موبايل العميل الأول عشان الكوبون" };
+  else if (!sale.length || sale.some(i => !(i.qty > 0))) d = { error: "راجع الأصناف الأول" };
+  else {
+    const { data, error } = await db.rpc("till_coupon", { p_token: token, p_code: couponCode(), p_phone: phone, p_items: sale.map(i => ({ id: i.id, qty: i.qty })) });
+    if (error?.message.includes("الوردية اتقفلت")) { alert(error.message); leave(); return false; }
+    d = error ? { error: error.code === "PGRST202" ? "لازم تشغّل ملف till_coupon.sql في Supabase الأول" : "مقدرناش نحسب الخصم، جرب تاني" } : data;
+  }
+  if (key !== dealKey()) return false;
+  deal = { ...d, key }; paint();
+  return !d.error;
+}
 function show() {
   $("lines").innerHTML = sale.map((i, n) => `<tr><td>${esc(i.name)}</td><td>${money(i.price)}${i.kg ? " /كجم" : ""}</td>
     <td><input data-qty="${n}" inputmode="decimal" autocomplete="off" value="${i.kg ? Math.round(i.qty * 1000) : i.qty}"></td>
@@ -244,12 +278,12 @@ $("lines").onkeydown = e => { if (e.key === "Enter") $("code").focus(); };
 $("lines").onclick = e => { const n = e.target.dataset.drop; if (n !== undefined) { sale.splice(Number(n), 1); show(); $("code").focus(); } };
 function clearSale() {
   sale = []; ref = newRef(); $("phone").value = $("cname").value = $("paid").value = $("code").value = "";
-  $("known").textContent = ""; $("matches").innerHTML = ""; $("noPhone").checked = false; show();
+  $("known").textContent = ""; $("matches").innerHTML = ""; $("noPhone").checked = false; $("coupon").value = ""; deal = null; show();
 }
 $("clear").onclick = () => { if (!sale.length || confirm("تمسح الفاتورة؟")) { clearSale(); $("code").focus(); } };
 $("phone").oninput = async () => {
   const p = latin($("phone").value);
-  $("known").textContent = ""; $("cname").value = "";
+  $("known").textContent = ""; $("cname").value = ""; showTotals();
   if (!/^01\d{9}$/.test(p)) return;
   const r = await call("till_customer", { p_token: token, p_phone: p });
   if (!r.ok || latin($("phone").value) !== p) return;
@@ -257,11 +291,15 @@ $("phone").oninput = async () => {
   if (r.data) $("cname").value = r.data.name;
 };
 $("paid").oninput = change;
+$("noPhone").onchange = showTotals;
+$("coupon").oninput = () => { deal = null; paint(); };
+$("coupon").onkeydown = e => { if (e.key === "Enter") $("useCoupon").click(); };
+$("useCoupon").onclick = () => { if (couponCode()) quote(); };
 $("exact").onclick = () => { $("paid").value = total(); change(); };
 
 function bill(o) {
   return `<div style="text-align:center"><b style="font-size:17px">سوبر ماركت ابوالنجا</b><br><b>فاتورة رقم ${esc(o.id)}</b><br>${new Date(o.created_at).toLocaleString("ar-EG")}<br>الكاشير: ${esc(get("abu_till_name"))}</div>
-    <table style="width:100%;border-collapse:collapse">${o.items.map(i => `<tr><td>${esc(i.name)} × ${esc(qtyText(Number(i.qty), i.kg))}</td><td>${money(i.price * i.qty)}</td></tr>`).join("")}</table>
+    <table style="width:100%;border-collapse:collapse">${o.items.map(i => `<tr><td>${esc(i.name)} × ${esc(qtyText(Number(i.qty), i.kg))}</td><td>${money(i.price * i.qty)}</td></tr>`).join("")}${Number(o.discount) > 0 ? `<tr><td>خصم كوبون ${esc(o.coupon)}</td><td>- ${money(o.discount)}</td></tr>` : ""}</table>
     <p><b>الإجمالي: ${money(o.total)}</b><br>المدفوع: ${money(o.received)}<br>الباقي: ${money(o.received - o.total)}</p><p style="text-align:center">شكراً لزيارتكم</p>`;
 }
 function printPage(html) {
@@ -276,13 +314,19 @@ async function sell() {
   if (bad) return alert("اكتب كمية صحيحة لـ " + bad.name);
   const phone = $("noPhone").checked ? "" : latin($("phone").value);
   if (!$("noPhone").checked && !/^01\d{9}$/.test(phone)) { $("phone").focus(); return alert("اكتب موبايل العميل (11 رقم) أو علّم إنه مش عاوز"); }
+  if (couponCode() && !(dealNow() && !dealNow().error)) {
+    // الكوبون لسه ماتحسبش: نوري الكاشير المبلغ الجديد قبل البيع
+    busy = true; const ok = await quote(); busy = false;
+    return alert(ok ? "الكوبون اتطبق، المطلوب دلوقتي " + money(total()) + ". راجع المبلغ ودوس بيع تاني" : ($("couponMsg").textContent || "جرب تاني") + "\nصلّح الكوبون أو امسح الكود وكمّل");
+  }
   const paid = num($("paid").value);
   if (!$("paid").value.trim() || !(paid >= total())) { $("paid").focus(); return alert("اكتب المبلغ اللي استلمته (مايقلش عن المطلوب)"); }
   busy = true; $("sell").disabled = true;
   const r = await call("till_sell", { p_token: token, p_ref: ref, p_items: sale.map(i => ({ id: i.id, qty: i.qty })),
-    p_phone: phone, p_name: $("cname").value, p_received: paid });
+    p_phone: phone, p_name: $("cname").value, p_received: paid,
+    ...(couponCode() ? { p_coupon: couponCode() } : {}) });
   busy = false; $("sell").disabled = false;
-  if (!r.ok) return loadProducts();
+  if (!r.ok) { if (deal) deal.key = ""; paint(); return loadProducts(); }
   last = r.data;
   clearSale();
   $("again").textContent = "🖨️ فاتورة #" + last.id + " — الباقي " + money(last.received - last.total); $("again").hidden = false;
