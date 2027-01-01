@@ -21,6 +21,11 @@ button.light{background:#e4ecf7;color:#1d4f91}
 label{display:block;padding:8px 0;font-size:18px}
 .muted{color:#66707a;font-size:14px}
 .note{color:#b3261e;font-weight:bold;margin:6px 0}
+.line{display:flex;align-items:center;gap:10px;border-top:1px solid #eef1f5}
+.line input{flex:none}
+.photo{flex:none;width:72px;height:72px;border-radius:10px;object-fit:contain;background:#f4f6f9;display:grid;place-items:center;font-size:30px}
+#zoom{position:fixed;inset:0;z-index:30;background:#000d;display:grid;place-items:center;padding:16px}
+#zoom img{max-width:100%;max-height:85vh;border-radius:12px;background:#fff}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -41,6 +46,7 @@ label{display:block;padding:8px 0;font-size:18px}
     <div id="orders"></div>
   </div>
 </main>
+<div id="zoom" hidden><img alt=""></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="push.js"></script>
 <script src="chat.js"></script>
@@ -51,6 +57,13 @@ const db = supabase.createClient(
   "sb_publishable_ntWBeJKX2dUMyxqdaeUZoQ_4yvyR5XK",
   { auth: { storageKey: "abu_staff" } }  // دخول الموظف منفصل عن دخول صاحب المحل
 );
+// صور الأصناف بتتقرا زي ما الزبون بيشوفها في المتجر
+const shop = supabase.createClient(
+  "https://ifwskpwsvqcvpsrmnxvy.supabase.co",
+  "sb_publishable_ntWBeJKX2dUMyxqdaeUZoQ_4yvyR5XK",
+  { auth: { storageKey: "abu_staff_photos", persistSession: false, autoRefreshToken: false } }
+);
+const photos = {};
 const $ = id => document.getElementById(id);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const qty = i => !i.kg ? String(i.qty) : i.qty < 1 ? Math.round(i.qty * 1000) + " جم" : i.qty + " كجم";
@@ -67,6 +80,21 @@ function beep() {
   });
 }
 
+// بيرجع true لو جت صور جديدة
+async function loadPhotos(orders) {
+  const ids = [...new Set(orders.flatMap(o => o.items.map(i => String(i.id))))].filter(id => id !== "note" && !(id in photos));
+  let fresh = false;
+  for (let n = 0; n < ids.length; n += 100) {
+    const part = ids.slice(n, n + 100);
+    const { data, error } = await shop.from("products").select("id,image_url").in("id", part);
+    if (error) continue; // نجرب تاني في التحديث اللي بعده
+    for (const id of part) photos[id] = null;
+    for (const p of data) if (p.image_url) { photos[p.id] = p.image_url; fresh = true; }
+  }
+  return fresh;
+}
+const photo = i => photos[i.id] ? `<img class="photo" src="${esc(photos[i.id])}" alt="" loading="lazy" data-zoom>` : '<span class="photo">📦</span>';
+
 async function load() {
   if ($("panel").hidden) return;
   const { data, error } = await db.rpc("staff_orders");
@@ -76,13 +104,16 @@ async function load() {
   if (known !== null && newest > known) beep();
   known = Math.max(known ?? 0, newest);
   const snap = JSON.stringify(data);
-  if (snap === shown) return;
-  shown = snap;
+  if (snap !== shown) { shown = snap; draw(data); }
+  // الطلب يظهر على طول، والصور تيجي بعده
+  if (await loadPhotos(data) && shown === snap) draw(data);
+}
+function draw(data) {
   // الجاهز ينزل تحت
   const list = [...data].sort((a, b) => (a.status === "جاهز") - (b.status === "جاهز"));
   $("orders").innerHTML = list.map(o => `<div class="card"><b>طلب #${esc(o.id)} - ${esc(o.name)}</b>
     <div class="muted">${new Date(o.created_at).toLocaleString("ar-EG")} | ${o.delivery ? "🚚 توصيل" : "🏪 استلام"} | ${esc(o.status)}</div>
-    ${o.items.filter(i => i.id !== "note").map((i, n) => `<label><input type="checkbox" data-done="${esc(o.id)}:${n}" data-key="${esc(o.id)}:${esc(i.id)}" ${done[o.id + ":" + i.id] ? "checked" : ""}> ${esc(i.name)} × ${esc(qty(i))}</label>`).join("")}
+    ${o.items.filter(i => i.id !== "note").map((i, n) => `<label class="line"><input type="checkbox" data-done="${esc(o.id)}:${n}" data-key="${esc(o.id)}:${esc(i.id)}" ${done[o.id + ":" + i.id] ? "checked" : ""}>${photo(i)}<span>${esc(i.name)} × <b>${esc(qty(i))}</b></span></label>`).join("")}
     ${o.items.filter(i => i.id === "note").map(i => `<div class="note">📝 ${esc(i.name)}</div>`).join("")}
     ${o.status === "جديد" ? `<button data-id="${esc(o.id)}" data-status="بيتجهز">ابدأ التجهيز</button>` : ""}
     ${o.status !== "جاهز" ? `<button data-id="${esc(o.id)}" data-status="جاهز" class="light">✅ خلصت الطلب</button>` : "<b>✅ جاهز</b>"}</div>`).join("")
@@ -99,7 +130,10 @@ $("orders").onchange = e => {
   db.rpc("staff_check", { order_id, item: Number(n), checked: e.target.checked })
     .then(({ error }) => { $("msg").textContent = error ? "العلامة ماوصلتش للإدارة، اتأكد من النت" : ""; });
 };
+$("zoom").onclick = () => { $("zoom").hidden = true; };
 $("orders").onclick = async e => {
+  // الدوسة على الصورة تكبرها ومش بتعلم على الصنف
+  if (e.target.dataset.zoom !== undefined) { e.preventDefault(); $("zoom").querySelector("img").src = e.target.src; $("zoom").hidden = false; return; }
   const { id, status } = e.target.dataset;
   if (!status) return;
   if (status === "جاهز" && !confirm("خلصت طلب #" + id + "؟ هيختفي من عندك")) return;
