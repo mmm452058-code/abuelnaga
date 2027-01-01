@@ -26,6 +26,9 @@ label{display:block;padding:8px 0;font-size:18px}
 .photo{flex:none;width:72px;height:72px;border-radius:10px;object-fit:contain;background:#f4f6f9;display:grid;place-items:center;font-size:30px}
 #zoom{position:fixed;inset:0;z-index:30;background:#000d;display:grid;place-items:center;padding:16px}
 #zoom img{max-width:100%;max-height:85vh;border-radius:12px;background:#fff}
+.bar{display:flex;flex-wrap:wrap;gap:8px}
+.bar button{flex:1 1 auto}
+#refresh{flex-basis:100%}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -38,9 +41,12 @@ label{display:block;padding:8px 0;font-size:18px}
     <button>دخول</button>
   </form>
   <div id="panel" hidden>
+    <div class="bar">
+    <button id="refresh">🔄 تحديث</button>
     <button id="sound" class="light">🔔 شغّل الإشعارات</button>
     <button id="logout" class="light">خروج</button>
     <button id="chatBtn" class="light">💬 الشات</button>
+    </div>
     <div id="chatBox" hidden></div>
     <p id="msg" class="note"></p>
     <div id="orders"></div>
@@ -129,6 +135,16 @@ $("orders").onchange = e => {
   const [order_id, n] = key.split(":");
   db.rpc("staff_check", { order_id, item: Number(n), checked: e.target.checked })
     .then(({ error }) => { $("msg").textContent = error ? "العلامة ماوصلتش للإدارة، اتأكد من النت" : ""; });
+};
+$("refresh").onclick = async () => {
+  const b = $("refresh");
+  b.disabled = true; b.textContent = "⏳ بيتحدّث...";
+  // الأصناف اللي كانت من غير صورة ندوّر على صورها تاني
+  for (const id in photos) if (!photos[id]) delete photos[id];
+  try { await load(); } catch (e) { $("msg").textContent = "مفيش نت، جرّب تاني"; }
+  chat.load();
+  b.textContent = $("msg").textContent ? "⚠️ محصلش تحديث" : "✅ اتحدّثت";
+  setTimeout(() => { b.textContent = "🔄 تحديث"; b.disabled = false; }, 1200);
 };
 $("zoom").onclick = () => { $("zoom").hidden = true; };
 $("orders").onclick = async e => {
