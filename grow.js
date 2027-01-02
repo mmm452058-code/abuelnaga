@@ -98,14 +98,23 @@
     <input name="code" placeholder="الكود، مثلاً WELCOME10" required maxlength="30" autocomplete="off">
     <select name="kind"><option value="percent">خصم نسبة %</option><option value="amount">خصم مبلغ (ج.م)</option></select>
     <input name="value" inputmode="decimal" placeholder="قيمة الخصم" required>
-    <select name="who">${Object.entries(WHO).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
+    <select name="who">${Object.entries(WHO).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}<option value="count">✍️ اكتب عدد الكوبونات</option></select>
+    <input name="max_uses" inputmode="numeric" placeholder="عدد الكوبونات (اختياري)">
     <input name="max_discount" inputmode="decimal" placeholder="أقصى خصم بالجنيه (اختياري)">
     <input name="min_order" inputmode="decimal" placeholder="أقل طلب (اختياري)">
-    <input name="max_uses" inputmode="numeric" placeholder="عدد مرات الاستخدام كلها (اختياري)">
     <label class="muted">ينتهي يوم (اختياري)<input type="date" name="expires"></label>
     <button style="width:100%">➕ اعمل الكوبون</button><p class="muted">كل رقم موبايل يستخدم الكوبون مرة واحدة بس. الخصم على الأصناف مش على التوصيل.</p></form><div data-list></div>`);
   page.hidden = true; $("tabDisc").after(page);
   const cf = page.querySelector("form"); let coupons = [], drawn = "";
+  const usedBy = {};
+  // "اكتب عدد الكوبونات": العدد يبقى مطلوب، ومتاح لأي زبون لحد ما يخلص
+  const countField = () => {
+    const on = cf.elements.who.value === "count", f = cf.elements.max_uses;
+    f.required = on; f.placeholder = on ? "اكتب عدد الكوبونات، مثلاً 50" : "عدد الكوبونات (اختياري)";
+    return on ? f : null;
+  };
+  cf.elements.who.onchange = () => countField()?.focus();
+  cf.addEventListener("reset", () => setTimeout(countField));
   async function loadCoupons(quiet = false) {
     const [list, used] = await Promise.all([db.from("coupons").select("*").order("created_at", { ascending: false }),
       fetchAll(() => db.from("orders").select("id,coupon,discount,status,phone,customer_name,created_at").not("coupon", "is", null).order("id"))]);
@@ -116,12 +125,14 @@
     const today = new Date().toLocaleDateString("en-CA");
     const html = coupons.map(c => {
       const mine = (used.data || []).filter(o => o.coupon === c.name && o.status !== "ملغي"), dead = c.expires && c.expires < today, full = c.max_uses && mine.length >= c.max_uses;
+      usedBy[c.name] = mine.length;
       return `<div class="card"><div class="row"><b dir="ltr">${esc(c.name)}</b><b class="${full || (c.active && !dead) ? "price" : "warn"}">${full ? "✅ تم الاستخدام" : dead ? "انتهى" : c.active ? "شغال" : "موقوف"}</b></div>
         <div>خصم ${c.kind === "percent" ? Number(c.value) + "%" : money(c.value)}${c.max_discount ? " بحد أقصى " + money(c.max_discount) : ""} | ${WHO[c.who]}</div>
-        <div class="muted">${[Number(c.min_order) ? "أقل طلب " + money(c.min_order) : "", c.expires ? "ينتهي " + c.expires : "", "استخدموه " + mine.length + (c.max_uses ? " من " + c.max_uses : "") + " مرة"].filter(Boolean).join(" | ")}</div>
+        <div class="muted">${[Number(c.min_order) ? "أقل طلب " + money(c.min_order) : "", c.expires ? "ينتهي " + c.expires : "", c.max_uses ? "" : "استخدموه " + mine.length + " مرة"].filter(Boolean).join(" | ")}</div>
+        ${c.max_uses ? `<div>🎟️ العدد: <b>${c.max_uses}</b> | اتستخدم: <b>${mine.length}</b> | باقي: <b class="${full ? "warn" : "price"}">${Math.max(0, c.max_uses - mine.length)}</b></div>` : ""}
         ${mine.length ? `<details ${mine.length === 1 ? "open" : ""}><summary>👤 مين استخدمه (${mine.length})</summary>${mine.slice(-50).reverse().map(o => `<div style="padding:6px 0;border-top:1px solid #eee"><b dir="ltr">${esc(o.phone)}</b>${o.customer_name === COUNTER ? "" : " " + esc(o.customer_name)} | خصم ${money(o.discount)}
           <div class="muted">${o.customer_name === COUNTER ? "🧾 من المحل" : "🛵 من التطبيق"} | فاتورة #${esc(o.id)} | ${new Date(o.created_at).toLocaleString("ar-EG", { day: "numeric", month: "numeric", hour: "numeric", minute: "2-digit" })}</div></div>`).join("")}</details>` : ""}
-        ${full ? "" : `<button class="light" data-flip="${esc(c.name)}">${c.active ? "وقّفه" : "شغّله"}</button> `}<button class="red" data-kill="${esc(c.name)}">🗑️ امسح</button></div>`;
+        ${full ? "" : `<button class="light" data-flip="${esc(c.name)}">${c.active ? "وقّفه" : "شغّله"}</button> `}<button class="light" data-many="${esc(c.name)}">🔢 ${c.max_uses ? "غيّر العدد" : "حدد العدد"}</button> <button class="red" data-kill="${esc(c.name)}">🗑️ امسح</button></div>`;
     }).join("") || '<p class="muted">لسه مفيش كوبونات.</p>';
     if (html !== drawn || !out.innerHTML) out.innerHTML = drawn = html;
   }
@@ -130,7 +141,7 @@
   cf.onsubmit = async e => {
     e.preventDefault();
     const v = k => cf.elements[k].value.trim(), opt = k => v(k) ? num(v(k)) : null;
-    const row = { name: latin(v("code")).toUpperCase().replace(/\s/g, ""), kind: v("kind"), value: num(v("value")), who: v("who"),
+    const row = { name: latin(v("code")).toUpperCase().replace(/\s/g, ""), kind: v("kind"), value: num(v("value")), who: v("who") === "count" ? "all" : v("who"),
       max_discount: opt("max_discount"), min_order: opt("min_order") ?? 0, max_uses: opt("max_uses"), expires: v("expires") || null };
     if (!row.name || !(row.value > 0) || (row.kind === "percent" && row.value > 100) || (row.max_discount !== null && !(row.max_discount > 0)) || !(row.min_order >= 0) ||
       (row.max_uses !== null && !(Number.isInteger(row.max_uses) && row.max_uses > 0))) return alert("راجع الأرقام");
@@ -139,7 +150,18 @@
     if (!bad(error)) { cf.reset(); loadCoupons(); alert("✅ الكوبون " + row.name + " جاهز، ابعته للزباين"); }
   };
   page.addEventListener("click", async e => {
-    const { flip, kill } = e.target.dataset, c = coupons.find(x => x.name === (flip || kill));
+    const { flip, kill, many } = e.target.dataset, c = coupons.find(x => x.name === (flip || kill || many));
+    if (c && many) {
+      const used = usedBy[c.name] || 0;
+      const typed = prompt("عدد الكوبونات كله - " + c.name + "\nاتستخدم منه " + used + ". سيبه فاضي لو من غير عدد", c.max_uses ?? "");
+      if (typed === null) return;
+      const max_uses = typed.trim() ? num(typed) : null;
+      if (max_uses !== null && !(Number.isInteger(max_uses) && max_uses > 0)) return alert("اكتب عدد صحيح");
+      if (max_uses !== null && max_uses < used) return alert("اتستخدم منه " + used + " خلاص، اكتب رقم مش أقل من كده. لو عايز توقفه دوس وقّفه");
+      const { error } = await db.from("coupons").update({ max_uses }).eq("name", c.name);
+      if (!bad(error)) loadCoupons();
+      return;
+    }
     if (!c || (kill && !confirm("تمسح كوبون " + c.name + "؟"))) return;
     const q = kill ? db.from("coupons").delete() : db.from("coupons").update({ active: !c.active });
     const { error } = await q.eq("name", c.name);
