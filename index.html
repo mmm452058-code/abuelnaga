@@ -19,6 +19,7 @@ header h1{margin:0;font-size:22px}
 header.owner #waShop{display:none}
 #waShop{background:#25d366;color:#fff;border-radius:20px;padding:5px 12px;font-size:14px;font-weight:bold;text-decoration:none}
 summary{cursor:pointer;padding:8px 0}
+#tabItems.inCat>h2,#tabItems.inCat>form,#tabItems.inCat>#itemsCount,#tabItems.inCat>#camMy{display:none}
 main{max-width:600px;margin:auto;padding:12px}
 .card{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0001}
 .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -181,6 +182,7 @@ header:not(.owner) #waShop{margin-top:10px}
     </form>
     </div>
     <div id="tabItems" hidden>
+    <div id="catHead" class="card" hidden></div>
     <h2>➕ إضافة صنف</h2>
     <form id="productForm" class="card">
       <input name="name" placeholder="اسم الصنف" required>
@@ -462,8 +464,10 @@ function showMyCats() {
   fillCatSelect();
   if ($("tabCats").hidden) return;
   const names = catNames();
-  $("myCats").innerHTML = names.map(c => `<div class="card row">
-    <span style="width:44px;height:44px;display:grid;place-items:center;font-size:28px">${catArt(c)}</span><span class="info">${esc(c)}</span>
+  const inside = {};
+  for (const p of products) inside[p.category] = (inside[p.category] || 0) + 1;
+  $("myCats").innerHTML = names.map(c => `<div class="card row" data-catopen="${esc(c)}" style="cursor:pointer">
+    <span style="width:44px;height:44px;display:grid;place-items:center;font-size:28px">${catArt(c)}</span><span class="info">${esc(c)}<br><span class="muted">${inside[c] || 0} صنف ‹</span></span>
     <button class="light" data-catname="${esc(c)}">✏️ الاسم</button><button class="light" data-catphoto="${esc(c)}">📷</button>${products.some(p => p.category === c) ? "" : `<button class="red" data-catdel="${esc(c)}">🗑️</button>`}</div>`).join("");
 }
 async function saveCatImages(cat_images) {
@@ -484,7 +488,12 @@ $("myCats").onclick = async e => {
     return;
   }
   if (catphoto) { catFor = catphoto; $("catPick").click(); return; }
-  if (!catname) return;
+  if (!catname) {
+    // الدوسة على القسم نفسه تفتح أصنافه
+    const open = e.target.closest("[data-catopen]");
+    if (open) openCat(open.dataset.catopen);
+    return;
+  }
   const name = prompt("اسم القسم الجديد", catname)?.trim();
   if (!name || name === catname) return;
   if (catNames().includes(name) && !confirm("فيه قسم بالاسم ده، ندمج الاتنين؟")) return;
@@ -1000,11 +1009,28 @@ function drawOrders(data) {
 // الكمية: مش متسجلة / نفدت
 const noQty = p => invReady && (!inventory[p.id] || inventory[p.id].stock === null);
 const isOut = p => p.available === false || (invReady && !noQty(p) && !(Number(inventory[p.id].stock) >= (p.by_weight ? 0.1 : 1)));
+let itemsCat = null, catsAt = 0;
+function openCat(name) {
+  catsAt = scrollY;
+  $("onlyOut").checked = $("onlyNoQty").checked = false; $("mySearch").value = "";
+  $("tabs").querySelector('[data-tab="Items"]').click();
+  itemsCat = name; showMyProducts();
+  $("catHead").scrollIntoView();
+}
+$("catHead").onclick = e => {
+  if (e.target.dataset.catback === undefined) return;
+  $("tabs").querySelector('[data-tab="Cats"]').click();
+  scrollTo(0, catsAt);
+};
 function showMyProducts() {
   if ($("tabItems").hidden) return; // بتترسم لما الخانة تتفتح
+  const pool = itemsCat === null ? products : products.filter(p => p.category === itemsCat);
+  $("tabItems").classList.toggle("inCat", itemsCat !== null);
+  $("catHead").hidden = itemsCat === null;
+  if (itemsCat !== null) $("catHead").innerHTML = `<div class="row"><b class="info" style="font-size:19px">📂 ${esc(itemsCat)} (${pool.length})</b><button type="button" class="light" data-catback>↩️ الأقسام</button></div>`;
   const q = plain($("mySearch").value.trim());
-  const mine = products.filter(p => plain(p.name + " " + p.category + " " + (p.barcode || "")).includes(q) && (!$("onlyOut").checked || isOut(p)) && (!$("onlyNoQty").checked || noQty(p)));
-  $("myProducts").innerHTML = firstBatch("mine", q + $("onlyOut").checked + $("onlyNoQty").checked, mine, 30).map(p => `<div class="card">
+  const mine = pool.filter(p => plain(p.name + " " + p.category + " " + (p.barcode || "")).includes(q) && (!$("onlyOut").checked || isOut(p)) && (!$("onlyNoQty").checked || noQty(p)));
+  $("myProducts").innerHTML = firstBatch("mine", (itemsCat ?? "") + "|" + q + $("onlyOut").checked + $("onlyNoQty").checked, mine, 30).map(p => `<div class="card">
     <div class="row">${pic(p)}<span class="info">${esc(p.name)} - ${money(p.price)}${p.by_weight ? " / كيلو" : ""}</span><span class="${isOut(p) || noQty(p) ? "warn" : "muted"}">${isOut(p) ? "نفدت الكمية" : noQty(p) ? "من غير كمية" : "متاح"}</span></div>
     ${p.barcode && products.some(x => x.id !== p.id && x.barcode === p.barcode) ? '<div class="warn">⚠️ الباركود ده متكرر على أكتر من صنف، غيّره أو احذف المكرر</div>' : ""}
     <button class="light" data-photo="${p.id}">📷 صورة</button>
@@ -1215,6 +1241,7 @@ $("refresh").onclick = async () => {
 };
 $("tabs").onclick = e => {
   const tab = e.target.dataset.tab;
+  if (tab) { itemsCat = null; }
   if (!tab) return;
   for (const b of $("tabs").children) {
     b.classList.toggle("light", b.dataset.tab !== tab);
