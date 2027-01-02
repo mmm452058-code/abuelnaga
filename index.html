@@ -142,6 +142,7 @@ header:not(.owner) #waShop{margin-top:10px}
     <button id="refresh" class="light">🔄 تحديث</button>
     <button id="logout" class="light">خروج</button>
     <button id="lateAlert" class="red" style="width:100%;margin-bottom:6px" hidden></button>
+    <div id="lossAlert" class="card" role="alert" style="border:2px solid #b3261e" hidden></div>
     <button id="doneAlert" style="width:100%;margin-bottom:6px" hidden></button>
     <button id="sentAlert" style="width:100%;margin-bottom:6px" hidden></button>
     <button id="lowAlert" class="red" style="width:100%" hidden></button>
@@ -1211,6 +1212,7 @@ async function route() {
     pushRegister(db, false).then(on => { if (on) $("sound").textContent = "🔔 الإشعارات شغالة"; }).catch(() => {});
     chat.load();
     await loadOwner(Date.now() - productsAt < 15000);
+    checkLoss();
     // النسخة الاحتياطية بعد ما الصفحة تفتح، عشان ماتبطأهاش
     setTimeout(() => { if (location.hash === "#owner" && !$("panel").hidden) autoBackup(); }, 20000);
   }
@@ -1358,6 +1360,70 @@ $("lowAlert").onclick = () => {
   $("tabs").querySelector('[data-tab="Stock"]').click();
 };
 
+/* فواتير اتباعت بخسارة */
+const round2 = n => Math.round(n * 100) / 100;
+// بترجع الفواتير الخسرانة بس: الأصناف اللي ليها سعر جملة، وبعد خصم الكوبون
+async function lossBills(rows) {
+  const by = {};
+  for (const x of rows) {
+    const b = by[x.order_id] ??= { id: String(x.order_id), value: 0, profit: 0, known: false, unknown: false, items: {} };
+    const value = x.price * x.qty;
+    b.value += value;
+    if (x.product_id === "delivery") continue;
+    if (!(x.cost > 0)) { b.unknown = true; continue; }
+    b.known = true; b.profit += value - x.cost * x.qty;
+    const i = b.items[x.product_id + "|" + x.price + "|" + x.cost] ??= { name: x.name, kg: x.kg, price: x.price, cost: x.cost, qty: 0 };
+    i.qty = round3(i.qty + Number(x.qty));
+  }
+  // الخصم بينقص الربح، لو المبيعات متسجلة بالسعر قبل الخصم
+  const full = Object.values(by).filter(b => b.known && !b.unknown).map(b => b.id), off = [];
+  for (let n = 0; n < full.length; n += 200) off.push(db.from("orders").select("id,total,discount").in("id", full.slice(n, n + 200)).gt("discount", 0));
+  for (const { data } of await Promise.all(off)) for (const o of data || []) {
+    const b = by[o.id], cut = Math.min(Number(o.discount), round2(b.value - o.total));
+    if (cut > 0) { b.cut = cut; b.profit -= cut; }
+  }
+  return Object.values(by).filter(b => b.known && round2(b.profit) < 0).map(b => ({ ...b, loss: -round2(b.profit),
+    items: Object.values(b.items).filter(i => i.qty > 0 && round2(i.price - i.cost) < 0) }));
+}
+const lossWhy = b => b.items.map(i => `<div class="muted">${esc(i.name)} × ${esc(qtyText(i.qty, i.kg))}: اتباع ${money(i.price)} وجملته ${money(i.cost)}</div>`).join("") +
+  (b.cut ? `<div class="muted">🎁 عليها خصم ${money(b.cut)}</div>` : "") + (b.unknown ? '<div class="muted">فيها أصناف من غير سعر جملة ومش محسوبة</div>' : "");
+// الإنذار فوق في الإدارة: آخر يومين، وبعدها كل بيعة جديدة أول بأول
+let lossLast = null, lossNow = [], lossBusy = false;
+async function checkLoss() {
+  if (lossBusy || document.hidden || location.hash !== "#owner" || $("panel").hidden) return;
+  lossBusy = true;
+  try {
+    const fresh = await fetchAll(() => lossLast === null
+      ? db.from("sales").select("*").gte("sold_at", new Date(Date.now() - 2 * 86400000).toISOString()).order("id")
+      : db.from("sales").select("*").gt("id", lossLast).order("id"));
+    if (fresh.error) return;
+    // اللي ظاهر دلوقتي يتراجع تاني، يمكن اترجع أو اتمسح
+    const ids = lossNow.map(b => b.id);
+    const again = ids.length ? await fetchAll(() => db.from("sales").select("*").in("order_id", ids).order("id")) : { data: [] };
+    if (again.error) return;
+    const rows = new Map([...again.data, ...fresh.data].map(x => [x.id, x]));
+    const seen = new Set(store("abu_loss_seen") || []);
+    const list = (await lossBills([...rows.values()])).filter(b => !seen.has(b.id));
+    lossLast = fresh.data.reduce((m, x) => Math.max(m, Number(x.id)), lossLast ?? 0);
+    if (list.some(b => !ids.includes(b.id))) beep();
+    lossNow = list.sort((a, b) => b.id - a.id);
+    paintLoss();
+  } finally { lossBusy = false; }
+}
+function paintLoss() {
+  $("lossAlert").hidden = !lossNow.length;
+  $("lossAlert").innerHTML = !lossNow.length ? "" : `<b class="warn" style="font-size:18px">🔻 ${lossNow.length === 1 ? "فيه فاتورة اتباعت بخسارة" : "فيه " + lossNow.length + " فواتير اتباعت بخسارة"}</b>
+    ${lossNow.slice(0, 5).map(b => `<div data-openbtn="${esc(b.id)}" style="padding:8px 0;border-top:1px solid #eee;cursor:pointer"><div class="row"><b>📂 فاتورة #${esc(b.id)}</b><b class="warn">خسارة ${money(b.loss)}</b></div>${lossWhy(b)}</div>`).join("")}
+    ${lossNow.length > 5 ? `<div class="muted">وكمان ${lossNow.length - 5}، هتلاقيهم في التقرير</div>` : ""}
+    <button type="button" class="light" data-lossok style="width:100%;margin-top:6px">✅ شفتها، اخفي الإنذار</button>`;
+}
+$("lossAlert").addEventListener("click", e => {
+  if (e.target.dataset.lossok === undefined) return;
+  store("abu_loss_seen", [...(store("abu_loss_seen") || []), ...lossNow.map(b => b.id)].slice(-500));
+  lossNow = []; paintLoss();
+});
+setInterval(checkLoss, 20000);
+
 /* التقرير: من الطلبات اللي اتسلمت */
 let period = "day", pickedDay = null;
 const openBills = new Set();
@@ -1419,6 +1485,9 @@ async function loadReport() {
   const gotTotal = gotList.reduce((t, o) => t + Number(o.total), 0);
   const gotFee = gotList.reduce((t, o) => t + (Array.isArray(o.items) ? o.items : []).filter(i => i.id === "delivery").reduce((x, i) => x + Number(i.price), 0), 0);
   // الفاتورة = كل طلب أو بيعة كاشير اتسجلت مبيعاتها
+  const losers = error ? [] : await lossBills(data);
+  if (turn !== reportTurn) return;
+  const lossOf = new Map(losers.map(b => [b.id, b]));
   const counterIds = new Set((counter.data || []).map(o => String(o.id)));
   const bills = {};
   for (const r of data) bills[r.order_id] = (bills[r.order_id] || 0) + r.price * r.qty;
@@ -1429,7 +1498,7 @@ async function loadReport() {
   const names = new Map(orders.map(o => [String(o.id), o.customer_name]));
   all.sort(([x], [y]) => y - x);
   const billRow = ([id, v]) => `<div class="row" style="padding:6px 0;border-top:1px solid #eee">
-    <span data-openbtn="${esc(id)}" style="cursor:pointer;flex:1"><b style="font-size:17px">📂 فاتورة #${esc(id)}</b><br><span class="muted">${counterIds.has(String(id)) ? "كاشير" : esc(names.get(String(id)) || "طلب")}</span></span>
+    <span data-openbtn="${esc(id)}" style="cursor:pointer;flex:1"><b style="font-size:17px">📂 فاتورة #${esc(id)}</b><br><span class="muted">${counterIds.has(String(id)) ? "كاشير" : esc(names.get(String(id)) || "طلب")}</span>${lossOf.has(String(id)) ? `<br><b class="warn">🔻 خسارة ${money(lossOf.get(String(id)).loss)}</b>` : ""}</span>
     <b>${money(v)}</b><button class="red" data-delbill="${esc(id)}">🗑️ امسح</button></div>`;
   const billGroup = (key, label, list) => `<details data-group="${key}" ${openBills.has(key) ? "open" : ""} style="border-top:1px solid #eee">
     <summary>📁 <b>${label} (${list.length})</b> — ${money(billsSum(list))}</summary>
@@ -1471,6 +1540,8 @@ async function loadReport() {
     <div class="card">${line("مبيعات الأصناف", goods)}${line("دخل التوصيل", delivery)}${line("إجمالي الداخل", goods + delivery)}<hr>
       ${line("تكلفة البضاعة بالجملة", cost)}${line("ربح الأصناف", profit)}${line("الربح + التوصيل", profit + delivery)}
       ${unknown ? `<div class="warn">فيه مبيعات بـ ${money(unknown)} من غير سعر جملة، مش محسوبة في الربح</div>` : ""}</div>
+    ${losers.length ? `<details class="card" data-group="p-lossbills" ${openBills.has("p-lossbills") ? "open" : ""} style="border:2px solid #b3261e"><summary><b class="warn">🔻 فواتير بخسارة (${losers.length})</b> — ${money(losers.reduce((t, b) => t + b.loss, 0))}</summary>
+      ${losers.sort((a, b) => b.id - a.id).map(b => `<div data-openbtn="${esc(b.id)}" style="padding:8px 0;border-top:1px solid #eee;cursor:pointer"><div class="row"><b>📂 فاتورة #${esc(b.id)}</b><b class="warn">خسارة ${money(b.loss)}</b></div>${lossWhy(b)}</div>`).join("")}</details>` : ""}
     ${expCard}
     <h2>🧾 الفواتير</h2>
     <div class="card"><div class="row" style="padding:4px 0"><span>عدد الفواتير</span><b>${all.length}</b></div>
@@ -1671,7 +1742,7 @@ $("sell").onclick = async () => {
   lastSale = data[0]; sale = []; showSale();
   $("lastBill").textContent = "🖨️ اطبع آخر فاتورة #" + lastSale.id;
   $("sell").disabled = false; $("lastBill").hidden = false; $("shareBill").hidden = !navigator.share;
-  loadStock(); printBill(lastSale);
+  loadStock(); printBill(lastSale); checkLoss();
 };
 $("lastBill").onclick = () => lastSale && printBill(lastSale);
 $("shareBill").onclick = () => {
